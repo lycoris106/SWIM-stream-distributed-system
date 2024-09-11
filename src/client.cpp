@@ -67,7 +67,7 @@ int main(int argc, char* argv[]) {
         for (int i = 1; i <= N; i++)
         {
             char vm_name[50];
-            sprintf(vm_name, "fa24-cs425-52%02d.cs.illinois.edu", i);
+            sprintf(vm_name, "fa24-cs425-53%02d.cs.illinois.edu", i);
             // sprintf(vm_name, "localhost");
             hosts[i - 1] = std::string(vm_name);
         }
