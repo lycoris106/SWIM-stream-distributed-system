@@ -28,7 +28,8 @@ std::string do_request(const std::string& request) {
         return "invalid request";
 
     std::string option, patterns, file;
-    iss >> option >> patterns >> file;
+    iss >> option >> patterns;
+    file = iss.str().substr(iss.tellg());
     std::string result;
     if (grep(option, patterns, file, result))
         return result;

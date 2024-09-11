@@ -47,7 +47,7 @@ int main(int argc, char* argv[]) {
         option = argv[2];
     else
     {
-        option = "-E";
+        option = "-cH";
         patterns = argv[2];
     }
     for (int i = 3; i < argc; i++)
@@ -55,7 +55,7 @@ int main(int argc, char* argv[]) {
         if (patterns.empty())
             patterns = argv[i];
         else
-            file = argv[i];
+            file += std::string(argv[i]) + " ";
     }
 
     boost::asio::io_context io_context;
