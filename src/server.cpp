@@ -65,7 +65,7 @@ void handle_recv(std::shared_ptr<tcp::socket> socket, std::shared_ptr<boost::asi
 
 void recv(std::shared_ptr<tcp::socket> socket) {
     std::shared_ptr<boost::asio::streambuf> streambuf = std::make_shared<boost::asio::streambuf>();
-    boost::asio::async_read_until(*socket, *streambuf, "\n", [socket, streambuf](const boost::system::error_code& error_code, std::size_t bytes_transferred) {
+    boost::asio::async_read(*socket, *streambuf, boost::asio::transfer_at_least(1), [socket, streambuf](const boost::system::error_code& error_code, std::size_t bytes_transferred) {
         (void)bytes_transferred;
         if (!error_code)
             handle_recv(socket, streambuf);
