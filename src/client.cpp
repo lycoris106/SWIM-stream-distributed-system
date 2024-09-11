@@ -1,11 +1,12 @@
 #include <iostream>
 #include <boost/asio.hpp>
 
+#define N 10
 #define CHUNK_SIZE 512
 
 using boost::asio::ip::tcp;
 
-void send(tcp::socket& socket, const std::string& request) {
+std::string send(tcp::socket& socket, const std::string& request) {
     boost::asio::write(socket, boost::asio::buffer(request + "\n"));
 
     // Read the prefix length
@@ -30,13 +31,15 @@ void send(tcp::socket& socket, const std::string& request) {
         curr_bytes += read_bytes;
     }
 
-    std::string response(buffer.begin(), buffer.end());
-    std::cout << "Response: " << response << std::endl;
+    return std::string(buffer.begin(), buffer.end());
 }
 
 int main(int argc, char* argv[]) {
     if (argc < 3)
-        std::cerr << "Usage: client [PORT] [OPTION]... PATTERNS [FILE]...";
+    {
+        std::cerr << "Usage: " << argv[0] << " [PORT] [OPTION]... PATTERNS [FILE]...\n";
+        return 1;
+    }
 
     std::string port, option, patterns, file;
     port = argv[1];
@@ -60,7 +63,15 @@ int main(int argc, char* argv[]) {
         boost::asio::io_context io_context;
         tcp::resolver resolver(io_context);
 
-        std::vector<std::string> hosts = {"localhost", "localhost", "localhost"};
+        std::vector<std::string> hosts(N);
+        for (int i = 1; i <= N; i++)
+        {
+            char vm_name[50];
+            sprintf(vm_name, "fa24-cs425-52%02d.cs.illinois.edu", i);
+            // sprintf(vm_name, "localhost");
+            hosts[i - 1] = std::string(vm_name);
+        }
+        
         for (std::string& host : hosts)
         {
             tcp::socket socket(io_context);
@@ -73,7 +84,8 @@ int main(int argc, char* argv[]) {
             }
 
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + file;
-            send(socket, request);
+            std::string response = send(socket, request);
+            std::cout << response << std::endl;
         }
     }
     catch(const std::exception& e)
@@ -81,4 +93,5 @@ int main(int argc, char* argv[]) {
         std::cerr << e.what() << '\n';
     }
     
+    return 0;
 }
