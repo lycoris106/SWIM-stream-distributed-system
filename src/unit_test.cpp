@@ -72,7 +72,7 @@ using boost::asio::ip::tcp;
 
 bool verify(std::vector<std::string> result, std::string idx) {
     std::stringstream sstruth;
-    sstruth << "machine." << idx << ".truth.log";
+    sstruth << "../log/machine." << idx << ".truth.log";
     std::string fname = sstruth.str();
     std::ifstream truthFile(fname);
     std::string line;
@@ -168,7 +168,7 @@ int main(int argc, char* argv[]) {
             ssserver << "fa24-cs425-53" << machine << ".cs.illinois.edu";
             servers.push_back(ssserver.str());
 
-            ssfilename << "machine." << machine << ".log";
+            ssfilename << "../log/machine." << machine << ".log";
             std::string filename = ssfilename.str();
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + filename;
             std::cout << request << std::endl;
