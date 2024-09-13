@@ -50,7 +50,7 @@ int main(int argc, char* argv[]) {
 
     if (argc < 2)
     {
-        std::cerr << "Usage: " << argv[0] << " [PORT] [OPTION]... PATTERNS [FILE]...\n";
+        std::cerr << "Usage: " << argv[0] << " [OPTION]... PATTERNS\n";
         return 1;
     }
 
@@ -91,7 +91,7 @@ int main(int argc, char* argv[]) {
             ssserver << "fa24-cs425-53" << machine << ".cs.illinois.edu";
             servers.push_back(ssserver.str());
 
-            ssfilename << "../log/machine." << machine << ".log";
+            ssfilename << "./log/machine." << machine << ".log";
             std::string filename = ssfilename.str();
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + filename;
 

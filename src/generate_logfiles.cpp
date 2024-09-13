@@ -83,7 +83,7 @@ int main() {
     int n = 10;
     for (int i = 1; i <= n; ++i) {
         std::stringstream ss;
-        ss << "../log/machine.";
+        ss << "./log/machine.";
         ss << std::setw(2) << std::setfill('0') << i;
         ss << ".log";
         std::string filename = ss.str();

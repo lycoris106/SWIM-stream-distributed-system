@@ -72,7 +72,7 @@ using boost::asio::ip::tcp;
 
 bool verify(std::vector<std::string> result, std::string idx) {
     std::stringstream sstruth;
-    sstruth << "../log/machine." << idx << ".truth.log";
+    sstruth << "./log/machine." << idx << ".truth.log";
     std::string fname = sstruth.str();
     std::ifstream truthFile(fname);
     std::string line;
