@@ -169,7 +169,7 @@ int main(int argc, char* argv[]) {
             ssserver << "fa24-cs425-53" << machine << ".cs.illinois.edu";
             servers.push_back(ssserver.str());
 
-            ssfilename << "../log/machine." << machine << ".log";
+            ssfilename << "./log/machine." << machine << ".log";
             std::string filename = ssfilename.str();
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + filename;
             std::cout << request << std::endl;
