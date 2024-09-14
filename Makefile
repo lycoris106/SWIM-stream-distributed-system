@@ -26,5 +26,10 @@ clean:
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
+
+obj/client.o: src/client.cpp src/util_function.h
+obj/server.o: src/server.cpp src/util_function.h
+obj/util_function.o: src/util_function.cpp src/util_function.h
+
 obj:
 	mkdir -p obj
