@@ -9,8 +9,6 @@
 
 #include "util_function.h"
 
-#define CHUNK_SIZE 512
-
 using boost::asio::ip::tcp;
 
 // std::vector<std::string> splitByNewlines(const std::string& response) {
