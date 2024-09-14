@@ -8,7 +8,7 @@
 
 1. Clone the repository:
 ```
-$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git`
+$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
 $ cd g53
 ```
 2. Run Makefile:
@@ -23,9 +23,14 @@ $ chmod 744 ./generate_truth.sh
 $ ./generate_truth.sh
 ```
 
-4. (for testing) Send the log file to other machine
-```
-$ scp ...
+4. (for testing) Send the log file to corresponding machines
 
-5.
+5. Open server on each machine
+```
+./server
+```
+6. Run client
+```
+./client [option]
+```
 
