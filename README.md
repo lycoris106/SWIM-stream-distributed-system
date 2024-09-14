@@ -27,10 +27,11 @@ $ ./generate_truth.sh
 
 5. Open server on each machine
 ```
-./server
+$ ./server
 ```
 6. Run client
 ```
-./client [OPTION]... PATTERNS
+$./client [OPTION]... PATTERNS
 ```
+
 
