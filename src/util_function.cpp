@@ -1,5 +1,3 @@
-#include "util_function.h"
-
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -8,6 +6,7 @@
 #include <sstream>
 #include <fstream>
 #include <boost/asio.hpp>
+#include "util_function.h"
 
 std::vector<std::string> splitByNewlines(const std::string& response) {
     std::vector<std::string> lines;
@@ -35,14 +34,13 @@ void send2Server(tcp::socket socket, tcp::resolver::results_type endpoints, cons
 
         // Read the response
         length = ntohl(length);
-
         std::vector<char> buffer(length);
-        std::size_t curr_bytes = 0;
+        size_t curr_bytes = 0;
         while (curr_bytes < length)
         {
             boost::system::error_code error_code;
-            std::size_t to_read = std::min(length - curr_bytes, std::size_t(CHUNK_SIZE));
-            std::size_t read_bytes = boost::asio::read(socket, boost::asio::buffer(&buffer[curr_bytes], to_read), error_code);
+            size_t to_read = std::min(length - curr_bytes, size_t(CHUNK_SIZE));
+            size_t read_bytes = boost::asio::read(socket, boost::asio::buffer(&buffer[curr_bytes], to_read), error_code);
             if (error_code)
             {
                 std::cerr << error_code.message() << std::endl;
@@ -53,7 +51,6 @@ void send2Server(tcp::socket socket, tcp::resolver::results_type endpoints, cons
         }
 
         std::string response(buffer.begin(), buffer.end());
-        // std::cout << response << std::endl;
         prom.set_value(std::vector<std::string> {splitByNewlines(response)});
 
     } catch (std::exception& e) {
@@ -61,6 +58,4 @@ void send2Server(tcp::socket socket, tcp::resolver::results_type endpoints, cons
         std::cerr << e.what() << '\n';
 
     }
-
-
 }

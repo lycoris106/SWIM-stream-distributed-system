@@ -31,6 +31,6 @@ $ ./generate_truth.sh
 ```
 6. Run client
 ```
-./client [option]
+./client [OPTION]... PATTERNS
 ```
 

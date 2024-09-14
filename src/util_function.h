@@ -10,7 +10,7 @@
 #include <fstream>
 #include <boost/asio.hpp>
 
-#define CHUNK_SIZE 512
+#define CHUNK_SIZE 1024 * 1024
 using boost::asio::ip::tcp;
 
 std::vector<std::string> splitByNewlines(const std::string& response);

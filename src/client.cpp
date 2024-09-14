@@ -6,48 +6,17 @@
 #include <sstream>
 #include <fstream>
 #include <boost/asio.hpp>
-
 #include "util_function.h"
 
+#define LISTEN_PORT 4950
+#define N 1
 
 using boost::asio::ip::tcp;
-
-
-
-// void send(tcp::socket& socket, const std::string& request) {
-//     boost::asio::write(socket, boost::asio::buffer(request + "\n"));
-
-//     // Read the prefix length
-//     uint32_t length;
-//     boost::asio::read(socket, boost::asio::buffer(&length, sizeof(length)));
-
-//     // Read the response
-//     length = ntohl(length);
-//     std::vector<char> buffer(length);
-//     std::size_t curr_bytes = 0;
-//     while (curr_bytes < length)
-//     {
-//         boost::system::error_code error_code;
-//         std::size_t to_read = std::min(length - curr_bytes, std::size_t(CHUNK_SIZE));
-//         std::size_t read_bytes = boost::asio::read(socket, boost::asio::buffer(&buffer[curr_bytes], to_read), error_code);
-//         if (error_code)
-//         {
-//             std::cerr << error_code.message() << std::endl;
-//             break;
-//         }
-
-//         curr_bytes += read_bytes;
-//     }
-
-//     std::string response(buffer.begin(), buffer.end());
-//     std::cout << "Response: " << response << std::endl;
-// }
 
 
 int main(int argc, char* argv[]) {
     // argv[1] - grep option (if not given, use only -n)
     // argv[2] - grep pattern
-
     if (argc < 2)
     {
         std::cerr << "Usage: " << argv[0] << " [OPTION]... PATTERNS\n";
@@ -55,21 +24,18 @@ int main(int argc, char* argv[]) {
     }
 
     std::string port, option, patterns, file;
-    port = "4950";
-
-
+    port = std::to_string(LISTEN_PORT);
     if (argv[1][0] == '-') {
         option = argv[1];
         patterns = argv[2];
     }
     else {
-        option = "-cH";
+        option = "-n";
         patterns = argv[1];
     }
 
 
-    int nMachine = 4;
-
+    int nMachine = N;
     std::vector<std::string> machines;
     for (int i = 1; i <= nMachine; ++i) {
         std::ostringstream oss;
@@ -78,24 +44,21 @@ int main(int argc, char* argv[]) {
     }
     std::vector<std::string> servers;
 
-    std::vector<std::future<std::vector<std::string>>> futures;
-
     boost::asio::io_context io_context;
     tcp::resolver resolver(io_context);
 
+    std::vector<std::future<std::vector<std::string>>> futures;
     std::vector<std::thread> threadList;
 
-    // count time
     auto start = std::chrono::high_resolution_clock::now();
-    try {
 
-        for (std::string& machine : machines) {
+    try {
+        for (size_t i = 0; i < machines.size(); i++) {
             std::stringstream ssfilename, ssserver;
-            ssserver << "fa24-cs425-53" << machine << ".cs.illinois.edu";
-            // ssserver << "localhost";
+            ssserver << "fa24-cs425-53" << machines[i] << ".cs.illinois.edu";
             servers.push_back(ssserver.str());
 
-            ssfilename << "./log/vm" << machine << ".log";
+            ssfilename << "./log/vm" << i + 1 << ".log";
             std::string filename = ssfilename.str();
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + filename;
 
@@ -106,7 +69,6 @@ int main(int argc, char* argv[]) {
             futures.push_back(prom.get_future());
 
             threadList.emplace_back(send2Server, std::move(socket), endpoints, request, std::move(prom));
-
         }
     } catch(const std::exception& e) {
         std::cerr << e.what() << '\n';
@@ -115,18 +77,17 @@ int main(int argc, char* argv[]) {
     for (auto& t : threadList) {
         t.join();
     }
-    std::chrono::duration<double> elapsed = std::chrono::high_resolution_clock::now() - start;
-    std::cout << "Time taken: " << elapsed.count() << "s" << std::endl;
 
-    for (std::size_t i = 0; i < futures.size(); i++) {
-        // output results to numbered files
-        std::ofstream output("output" + std::to_string(i) + ".txt");
+    std::chrono::duration<double> duration = std::chrono::high_resolution_clock::now() - start;
+    std::cout << "Query latency: " << duration.count() << "s" << std::endl;
+
+    for (size_t i = 0; i < futures.size(); i++) {
+        std::ofstream ofs("query_" + std::to_string(i + 1) + ".txt");
         try {
             auto& fut = futures[i];
             std::vector<std::string> result = fut.get();
             for (auto line : result) {
-                // std::cout << line << std::endl;
-                output << line << std::endl;
+                ofs << line << std::endl;
             }
         } catch (const std::exception& e) {
             std::cerr << "Error retrieving result: " << e.what() << '\n';
@@ -134,50 +95,4 @@ int main(int argc, char* argv[]) {
     }
 
     return 0;
-    // if (argc < 3)
-    //     std::cerr << "Usage: client [PORT] [OPTION]... PATTERNS [FILE]...";
-
-    // std::string port, option, patterns, file;
-    // port = argv[1];
-    // if (argv[2][0] == '-')
-    //     option = argv[2];
-    // else
-    // {
-    //     option = "-E";
-    //     patterns = argv[2];
-    // }
-    // for (int i = 3; i < argc; i++)
-    // {
-    //     if (patterns.empty())
-    //         patterns = argv[i];
-    //     else
-    //         file = argv[i];
-    // }
-
-    // try
-    // {
-    //     boost::asio::io_context io_context;
-    //     tcp::resolver resolver(io_context);
-
-    //     std::vector<std::string> hosts = {"localhost", "localhost", "localhost"};
-    //     for (std::string& host : hosts)
-    //     {
-    //         tcp::socket socket(io_context);
-    //         tcp::resolver::results_type endpoints = resolver.resolve(host, port);
-    //         boost::asio::connect(socket, endpoints);
-    //         if (!socket.is_open())
-    //         {
-    //             std::cerr << "client: failed to connect\n" << std::endl;
-    //             return 2;
-    //         }
-
-    //         std::string request = std::string("grep") + " " + option + " " + patterns + " " + file;
-    //         send(socket, request);
-    //     }
-    // }
-    // catch(const std::exception& e)
-    // {
-    //     std::cerr << e.what() << '\n';
-    // }
-
 }
