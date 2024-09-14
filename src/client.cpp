@@ -83,6 +83,8 @@ int main(int argc, char* argv[]) {
     boost::asio::io_context io_context;
     tcp::resolver resolver(io_context);
 
+    std::vector<std::thread> threadList;
+
     // count time
     auto start = std::chrono::high_resolution_clock::now();
     try {
@@ -103,11 +105,15 @@ int main(int argc, char* argv[]) {
             std::promise<std::vector<std::string>> prom;
             futures.push_back(prom.get_future());
 
-            std::thread(send2Server, std::move(socket), endpoints, request, std::move(prom)).detach();
+            threadList.emplace_back(send2Server, std::move(socket), endpoints, request, std::move(prom));
 
         }
     } catch(const std::exception& e) {
         std::cerr << e.what() << '\n';
+    }
+
+    for (auto& t : threadList) {
+        t.join();
     }
     std::chrono::duration<double> elapsed = std::chrono::high_resolution_clock::now() - start;
     std::cout << "Time taken: " << elapsed.count() << "s" << std::endl;
