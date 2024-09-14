@@ -9,13 +9,13 @@
 #include "util_function.h"
 
 #define LISTEN_PORT 4950
-#define N 1
+#define N 10
 
 using boost::asio::ip::tcp;
 
 
 int main(int argc, char* argv[]) {
-    // argv[1] - grep option (if not given, use only -n)
+    // argv[1] - grep option (if not given, use -n)
     // argv[2] - grep pattern
     if (argc < 2)
     {
@@ -79,20 +79,26 @@ int main(int argc, char* argv[]) {
     }
 
     std::chrono::duration<double> duration = std::chrono::high_resolution_clock::now() - start;
-    std::cout << "Query latency: " << duration.count() << "s" << std::endl;
+    std::cout << "Query latency: " << duration.count() << " s" << std::endl;
 
+    int totalLineCount = 0;
     for (size_t i = 0; i < futures.size(); i++) {
         std::ofstream ofs("query_" + std::to_string(i + 1) + ".txt");
         try {
             auto& fut = futures[i];
             std::vector<std::string> result = fut.get();
-            for (auto line : result) {
+            size_t lineCount = 0;
+            for (const auto& line : result) {
                 ofs << line << std::endl;
+                ++lineCount;
             }
+            totalLineCount += lineCount;
+            std::cout << "File query_" << (i + 1) << ".txt has " << lineCount << " lines." << std::endl;
         } catch (const std::exception& e) {
             std::cerr << "Error retrieving result: " << e.what() << '\n';
         }
     }
+    std::cout << "Total " << totalLineCount << " lines across all VMs." << std::endl;
 
     return 0;
 }

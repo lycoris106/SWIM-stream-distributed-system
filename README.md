@@ -23,7 +23,10 @@ $ chmod 744 ./generate_truth.sh
 $ ./generate_truth.sh
 ```
 
-4. (for testing) Send the log file to corresponding machines
+4. Move the log file to corresponding machines
+```
+scp ./vmY.log NetId@fa24-cs425-53YY.cs.illinois.edu:~/g53/log/vmY.log
+```
 
 5. Open server on each machine
 ```
@@ -32,6 +35,6 @@ $ ./server
 6. Run client
 ```
 $./client [OPTION]... PATTERNS
-```
+```=======```
 
 
