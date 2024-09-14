@@ -83,15 +83,17 @@ int main(int argc, char* argv[]) {
     boost::asio::io_context io_context;
     tcp::resolver resolver(io_context);
 
-
+    // count time
+    auto start = std::chrono::high_resolution_clock::now();
     try {
 
         for (std::string& machine : machines) {
             std::stringstream ssfilename, ssserver;
             ssserver << "fa24-cs425-53" << machine << ".cs.illinois.edu";
+            // ssserver << "localhost";
             servers.push_back(ssserver.str());
 
-            ssfilename << "./log/vm." << machine << ".log";
+            ssfilename << "./log/vm" << machine << ".log";
             std::string filename = ssfilename.str();
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + filename;
 
@@ -107,13 +109,18 @@ int main(int argc, char* argv[]) {
     } catch(const std::exception& e) {
         std::cerr << e.what() << '\n';
     }
+    std::chrono::duration<double> elapsed = std::chrono::high_resolution_clock::now() - start;
+    std::cout << "Time taken: " << elapsed.count() << "s" << std::endl;
 
     for (std::size_t i = 0; i < futures.size(); i++) {
+        // output results to numbered files
+        std::ofstream output("output" + std::to_string(i) + ".txt");
         try {
             auto& fut = futures[i];
             std::vector<std::string> result = fut.get();
             for (auto line : result) {
-                std::cout << line << std::endl;
+                // std::cout << line << std::endl;
+                output << line << std::endl;
             }
         } catch (const std::exception& e) {
             std::cerr << "Error retrieving result: " << e.what() << '\n';
