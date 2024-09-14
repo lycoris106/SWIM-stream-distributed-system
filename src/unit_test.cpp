@@ -120,6 +120,7 @@ int main(int argc, char* argv[]) {
     // argv[1] - # of machines to be tested (02-10)
     // argv[2] - grep option (if not given, use only -n)
     // argv[3] - grep pattern
+    (void)argc;
 
     int nMachine = atoi(argv[1]);
     if (nMachine > 10) {
