@@ -35,6 +35,5 @@ $ ./server
 6. Run client
 ```
 $./client [OPTION]... PATTERNS
-```=======```
-
+```
 
