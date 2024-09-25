@@ -180,6 +180,10 @@ private:
             std::cout << "Received JOIN message from " << remote_endpoint << std::endl;
             std::lock_guard<std::mutex> lock(memberlist_mutex);
             member_list.push_back(remote_endpoint);
+            // print the member list
+            for (const auto& member : member_list) {
+                std::cout << "Current member: " << member.address().to_string() << ":" << member.port() << std::endl;
+            }
 
             Message member_list_msg("", 0, MEMBER);
             std::ostringstream os;
@@ -195,6 +199,19 @@ private:
             socket_.async_send_to(
                 boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
                 [this](boost::system::error_code /*ec*/, std::size_t /*bytes_sent*/) {});
+
+            // Append PING_JOIN message to the queue
+            {
+                std::lock_guard<std::mutex> lock(message_queue_mutex);
+                Message join_msg("", 0, PING_JOIN);
+                std::ostringstream os;
+                boost::archive::text_oarchive oa(os);
+                oa << remote_endpoint;
+                join_msg.content = os.str();
+
+                QueuedMessage qm(join_msg, 3);
+                message_queue.push_back(qm);
+            }
         }
         else if (msg.type == LEAVE) {
             std::cout << "Received LEAVE message from " << remote_endpoint << std::endl;
@@ -214,11 +231,6 @@ private:
             for (const auto& member : member_list) {
                 std::cout << "Added member: " << member.address().to_string() << ":" << member.port() << std::endl;
             }
-        }
-        else if (msg.type == PING_JOIN) {
-            std::cout << "Received PING_JOIN message from " << remote_endpoint << std::endl;
-            std::lock_guard<std::mutex> lock(memberlist_mutex);
-            member_list.push_back(remote_endpoint);
         }
         // else if (msg.type == PING_LEAVE) {
         //     std::cout << "Received PING_LEAVE message from " << remote_endpoint << std::endl;
@@ -240,18 +252,47 @@ private:
             // }
 
             std::cout << "Received PING_FAILURE message from " << remote_endpoint << std::endl;
-            std::lock_guard<std::mutex> lock(memberlist_mutex);
             udp::endpoint failed_endpoint;
             std::istringstream is(msg.content);
             boost::archive::text_iarchive ia(is);
             ia >> failed_endpoint;
             std::cout << "Failed endpoint: " << failed_endpoint << std::endl;
+
+            std::lock_guard<std::mutex> memberlist_lock(memberlist_mutex);
             auto original_size = member_list.size();
             member_list.erase(std::remove(member_list.begin(), member_list.end(), failed_endpoint), member_list.end());
             auto new_size = member_list.size();
 
             if (original_size != new_size) {
                 std::cout << "Removed failed endpoint from member list." << std::endl;
+
+                QueuedMessage qm(msg, 3);
+                message_queue.push_back(qm);
+            }
+
+            Message ack("ACK", msg.id, ACK);
+            std::ostringstream os;
+            boost::archive::text_oarchive oa(os);
+            oa << ack;
+            auto buf = os.str();
+            socket_.async_send_to(
+                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
+                [this](boost::system::error_code /*ec*/, std::size_t /*bytes_sent*/) {});
+        }
+        else if (msg.type == PING_JOIN) {
+            std::cout << "Received PING_JOIN message from " << remote_endpoint << std::endl;
+            udp::endpoint joined_endpoint;
+            std::istringstream is(msg.content);
+            boost::archive::text_iarchive ia(is);
+            ia >> joined_endpoint;
+            std::cout << "Joined endpoint: " << joined_endpoint << std::endl;
+
+            std::lock_guard<std::mutex> memberlist_lock(memberlist_mutex);
+            // Check if the endpoint is already in the member list
+            if (std::find(member_list.begin(), member_list.end(), joined_endpoint) == member_list.end()) {
+                member_list.push_back(joined_endpoint);
+                std::cout << "Added joined endpoint to member list." << std::endl;
+
                 QueuedMessage qm(msg, 3);
                 message_queue.push_back(qm);
             }
@@ -297,7 +338,7 @@ private:
         Message ping("Ping", ++ping_id_, PING);
         if (message_queue.size() > 0) {
             QueuedMessage& qm = message_queue.front();
-            if (--qm.rounds_remaining == 0) {
+            if (qm.rounds_remaining-- == 0) {
                 // message_set.erase(qm.message);
                 std::cout << "Removed message from queue: " << qm.message.content << std::endl;
                 message_queue.pop_front();
@@ -351,6 +392,15 @@ private:
                     std::getline(is, line);
                     if (line == "JOIN") {
                         send_join();
+                    }
+                    else if (line == "PRINT") {
+                        std::lock_guard<std::mutex> lock(memberlist_mutex);
+                        for (const auto& member : member_list) {
+                            std::cout << "Member: " << member.address().to_string() << ":" << member.port() << std::endl;
+                        }
+                    }
+                    else if (line == "LEAVE") {
+                        // send_leave();
                     }
                     // Schedule the next read operation
                     read_input();
