@@ -1,18 +1,16 @@
 COMPILERFLAGS = -g -Wall -Wextra -Wno-sign-compare
 
-CLIENTOBJECTS = obj/client.o obj/util_function.o
-SERVEROBJECTS = obj/server.o
-
-LINKLIBS = -lboost_system
+LINKLIBS = -lboost_system -lboost_serialization
 
 .PHONY: all clean
 
-all: obj server client generate_log unit_test
+# all: obj server client SWIM_server
+all: obj SWIM_server
 
-server: $(SERVEROBJECTS)
+server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
-client: $(CLIENTOBJECTS)
+client: obj/client.o obj/util_function.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 generate_log: obj/generate_logfiles.o
@@ -21,8 +19,11 @@ generate_log: obj/generate_logfiles.o
 unit_test: obj/unit_test.o obj/util_function.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
+SWIM_server: obj/SWIM_server.o
+	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
+
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test
+	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
