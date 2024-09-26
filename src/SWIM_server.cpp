@@ -132,34 +132,32 @@ namespace boost {
 class SWIM_server {
 public:
     SWIM_server(boost::asio::io_context& io_context, unsigned short port)
-        : socket_(io_context, udp::endpoint(udp::v4(), port)),
-        ping_timer_(io_context), 
-        ping_timeout_timer_(io_context), 
-        ping_id_(0), 
-        input_stream_(io_context, ::dup(STDIN_FILENO)) {
+        : resolver_(io_context), 
+          socket_(io_context, udp::endpoint(udp::v4(), port)), 
+          ping_timer_(io_context), 
+          ping_timeout_timer_(io_context), 
+          ping_id_(0), 
+          input_stream_(io_context, ::dup(STDIN_FILENO)) {
         try
         {
-            boost::asio::ip::udp::resolver resolver(io_context);
             boost::asio::ip::udp::resolver::query query(boost::asio::ip::udp::v4(), "8.8.8.8", "80");
-            boost::asio::ip::udp::resolver::iterator iter = resolver.resolve(query);
+            boost::asio::ip::udp::resolver::iterator iter = resolver_.resolve(query);
             boost::asio::ip::udp::endpoint endpoint = *iter;
 
-            // Connect the socket to the external address
             socket_.connect(endpoint);
-
-            // Get the local endpoint of the socket
             local_endpoint = socket_.local_endpoint();
             std::cout << "Local endpoint: " << local_endpoint << std::endl;
+            socket_.close();
 
-            introducer_endpoint = *resolver.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
+            introducer_endpoint = *resolver_.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
             std::cout << "Introducer endpoint: " << introducer_endpoint << std::endl;
         }
         catch(const std::exception& e)
         {
             std::cerr << e.what() << '\n';
         }
-        
 
+        socket_ = udp::socket(io_context, local_endpoint);
         member_list.push_back(Member(local_endpoint, std::time(nullptr)));
 
         read_input();
@@ -168,6 +166,7 @@ public:
     }
 
 private:
+    udp::resolver resolver_;
     udp::socket socket_;
     udp::endpoint local_endpoint;
     udp::endpoint introducer_endpoint;
@@ -455,6 +454,7 @@ private:
 
     void send_join() {
         Message join("Join", 0, JOIN);
+        std::cout << "Send JOIN message to: " << introducer_endpoint << std::endl;
         std::ostringstream os;
         boost::archive::text_oarchive oa(os);
         oa << join;
