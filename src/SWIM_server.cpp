@@ -152,6 +152,7 @@ public:
             std::cout << "Local endpoint: " << local_endpoint << std::endl;
 
             introducer_endpoint = *resolver.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
+            std::cout << "Introducer endpoint: " << introducer_endpoint << std::endl;
         }
         catch(const std::exception& e)
         {
