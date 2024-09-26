@@ -131,14 +131,34 @@ namespace boost {
 
 class SWIM_server {
 public:
-    SWIM_server(boost::asio::io_context& io_context, short port, udp::endpoint local_endpoint, udp::endpoint introducer_endpoint)
+    SWIM_server(boost::asio::io_context& io_context, unsigned short port)
         : socket_(io_context, udp::endpoint(udp::v4(), port)),
-        local_endpoint(local_endpoint),
-        introducer_endpoint(introducer_endpoint),
         ping_timer_(io_context), 
         ping_timeout_timer_(io_context), 
         ping_id_(0), 
         input_stream_(io_context, ::dup(STDIN_FILENO)) {
+        try
+        {
+            boost::asio::ip::udp::resolver resolver(io_context);
+            boost::asio::ip::udp::resolver::query query(boost::asio::ip::udp::v4(), "8.8.8.8", "80");
+            boost::asio::ip::udp::resolver::iterator iter = resolver.resolve(query);
+            boost::asio::ip::udp::endpoint endpoint = *iter;
+
+            // Connect the socket to the external address
+            socket_.connect(endpoint);
+
+            // Get the local endpoint of the socket
+            local_endpoint = socket_.local_endpoint();
+            std::cout << "Local endpoint: " << local_endpoint << std::endl;
+
+            introducer_endpoint = *resolver.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
+        }
+        catch(const std::exception& e)
+        {
+            std::cerr << e.what() << '\n';
+        }
+        
+
         member_list.push_back(Member(local_endpoint, std::time(nullptr)));
 
         read_input();
@@ -459,27 +479,7 @@ private:
 int main() {
     try {
         boost::asio::io_context io_context;
-
-        // Create a dummy socket
-        boost::asio::ip::udp::socket socket(io_context);
-
-        // Resolve the external address (Google's public DNS server)
-        boost::asio::ip::udp::resolver resolver(io_context);
-        boost::asio::ip::udp::resolver::query query(boost::asio::ip::udp::v4(), "8.8.8.8", "80");
-        boost::asio::ip::udp::resolver::iterator iter = resolver.resolve(query);
-        boost::asio::ip::udp::endpoint endpoint = *iter;
-
-        // Connect the socket to the external address
-        socket.connect(endpoint);
-
-        // Get the local endpoint of the socket
-        boost::asio::ip::udp::endpoint local_endpoint = socket.local_endpoint();
-        std::cout << "Local endpoint: " << local_endpoint << std::endl;
-        socket.close();
-
-        udp::endpoint introducer_endpoint = *resolver.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
-
-        SWIM_server SWIM_server(io_context, LISTEN_PORT, local_endpoint, introducer_endpoint);
+        SWIM_server SWIM_server(io_context, LISTEN_PORT);
         io_context.run();
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
