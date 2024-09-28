@@ -20,7 +20,7 @@
 #define PING_INTERVAL 2000ms
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
-#define PING_ROUNDS 4
+#define PING_ROUNDS 3
 #define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
 
 using boost::asio::ip::udp;
@@ -519,7 +519,7 @@ private:
         Message ping("Ping", ++ping_id_, PING);
         if (message_queue.size() > 0) {
             QueuedMessage& qm = message_queue.front();
-            if (qm.rounds_remaining-- == 0) {
+            if (qm.rounds_remaining-- == 0) { // Remove message from queue
                 // message_set.erase(qm.message);
                 // std::cout << "Removed message from queue: " << qm.message.content << std::endl;
                 message_queue.pop_front();
@@ -635,7 +635,7 @@ private:
         boost::asio::async_read_until(input_stream_, input_buffer_, '\n',
             [this](const boost::system::error_code& ec, std::size_t length) {
                 (void)length;
-                if (!ec) {
+                if (!e  c) {
                     std::istream is(&input_buffer_);
                     std::string line;
                     std::getline(is, line);
