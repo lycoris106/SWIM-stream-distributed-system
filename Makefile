@@ -7,6 +7,8 @@ LINKLIBS = -lboost_system -lboost_serialization
 # all: obj server client SWIM_server
 all: obj SWIM_server
 
+mp2_test: obj SWIM_server_test
+
 server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
@@ -22,8 +24,11 @@ unit_test: obj/unit_test.o obj/util_function.o
 SWIM_server: obj/SWIM_server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
+SWIM_server_test: obj/SWIM_server_test.o
+	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
+
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server
+	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
