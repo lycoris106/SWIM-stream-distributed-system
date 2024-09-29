@@ -39,7 +39,7 @@ bool shouldDropMessage(double dropProbability) {
     return distribution(generator) < dropProbability;
 }
 
-double dropProbability = 0.1;
+double dropProbability = 0.05;
 
 enum class LogLevel {
     INFO,
