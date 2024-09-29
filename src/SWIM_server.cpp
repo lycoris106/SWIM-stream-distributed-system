@@ -805,6 +805,12 @@ private:
                             member.endpoint.address().to_string() << ":" << member.endpoint.port() << " (" << member.timestamp << ")" << std::endl;
                         }
                     }
+                    else if (line == "list_suspected") {
+                        std::lock_guard<std::mutex> lock(suspectSet_mutex);
+                        for (const auto& suspected : suspected_nodes) {
+                            std::cout << "Suspected: " << suspected.first << std::endl;
+                        }
+                    }
                     else if (line == "enable_sus") {
                         suspicion_mode_ = true;
                     }
@@ -820,6 +826,10 @@ private:
                     }
                     else if (line == "leave") {
                         leave_mode_ = true;
+                        member_list = {Member(local_endpoint, std::time(nullptr))};
+                        processed_msg.clear();
+                        suspected_nodes.clear();
+                        message_queue.clear();
                     }
                     // Schedule the next read operation
                     read_input();
