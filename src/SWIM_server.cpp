@@ -211,6 +211,7 @@ public:
           resolver_(io_context),
           socket_(io_context, udp::endpoint(udp::v4(), port)),
           suspicion_mode_(false),
+          leave_mode_(false),
           ping_timer_(io_context),
           ping_timeout_timer_(io_context),
           cleanup_timer_(io_context),
@@ -251,6 +252,7 @@ private:
     udp::resolver resolver_;
     udp::socket socket_;
     bool suspicion_mode_;
+    bool leave_mode_;
     udp::endpoint local_endpoint;
     std::string local_identifier;
     Member local_member;
@@ -339,6 +341,11 @@ private:
     }
 
     void process_message(const Message& msg, udp::endpoint remote_endpoint) {
+        if (leave_mode_) {
+            logMessage(LogLevel::WARNING, "Received message in leave mode, skipping...");
+            return;
+        }
+
         if (msg.type == PING) {
             logMessage(LogLevel::INFO, "Received Ping with ID: " + msg.pingId);
             // std::cout << "Received Ping with ID: " << msg.id << std::endl;
@@ -785,6 +792,7 @@ private:
                     std::string line;
                     std::getline(is, line);
                     if (line == "join") {
+                        leave_mode_ = false;
                         send_join();
                     }
                     else if (line == "list_self") {
@@ -811,9 +819,7 @@ private:
                         }
                     }
                     else if (line == "leave") {
-                        ping_timer_.cancel();
-                        ping_timeout_timer_.cancel();
-                        io_context_.stop();
+                        leave_mode_ = true;
                     }
                     // Schedule the next read operation
                     read_input();
