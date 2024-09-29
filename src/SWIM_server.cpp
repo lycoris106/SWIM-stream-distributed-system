@@ -29,6 +29,7 @@
 using boost::asio::ip::udp;
 using namespace std::chrono_literals;
 
+std::mutex log_mutex;
 
 enum class LogLevel {
     INFO,
@@ -55,6 +56,8 @@ std::string logLevelToString(LogLevel level) {
 }
 
 void logMessage(LogLevel level, const std::string& message) {
+    std::lock_guard<std::mutex> lock(log_mutex);
+
     std::ofstream logFile(LOGNAME, std::ios_base::app);
     if (logFile.is_open()) {
         logFile << "[" << getCurrentTime() << "] "
@@ -250,6 +253,7 @@ private:
     bool suspicion_mode_;
     udp::endpoint local_endpoint;
     std::string local_identifier;
+    Member local_member;
     udp::endpoint introducer_endpoint;
     boost::asio::steady_timer ping_timer_;
     boost::asio::steady_timer ping_timeout_timer_;
@@ -419,11 +423,7 @@ private:
                 message_queue.push_back(qm);
             }
         }
-        // else if (msg.type == LEAVE) {
-        //     std::cout << "Received LEAVE message from " << remote_endpoint << std::endl;
-        //     std::lock_guard<std::mutex> lock(memberlist_mutex);
-        //     member_list.erase(std::remove(member_list.begin(), member_list.end(), remote_endpoint), member_list.end());
-        // }
+
         else if (msg.type == MEMBER) {
             logMessage(LogLevel::INFO, "Received MEMBER message from " + remote_endpoint.address().to_string());
             // std::cout << "Received MEMBER message from " << remote_endpoint << std::endl;
@@ -439,6 +439,7 @@ private:
                 std::cout << "Current member: " <<
                 member.endpoint.address().to_string() << ":" << member.endpoint.port() << " (" << member.timestamp << ")" << std::endl;
             }
+            local_member = member_list.back();
         }
 
         else if (msg.type == PING_SUSPECT) {
@@ -454,7 +455,7 @@ private:
             boost::archive::text_iarchive ia(is);
             ia >> suspected_member;
             logMessage(LogLevel::INFO, "Received PING_SUSPECT of suspected member: " + suspected_member.endpoint.address().to_string());
-            // std::cout << "Received PING_SUSPECT of suspected member: " << suspected_member.endpoint << std::endl;
+            std::cout << "Received PING_SUSPECT of suspected member: " << suspected_member.endpoint << std::endl;
             if (local_endpoint == suspected_member.endpoint) {
                 std::cout << "Sending ALIVE myself... " << std::endl;
             } else {
@@ -740,6 +741,41 @@ private:
         }
     }
 
+    void send_join() {
+        Message join("Join", 0, "", JOIN);
+        // std::cout << "Send JOIN message to: " << introducer_endpoint << std::endl;
+        std::ostringstream os;
+        boost::archive::text_oarchive oa(os);
+        oa << join;
+        auto buf = os.str();
+        socket_.async_send_to(
+            boost::asio::buffer(buf.data(), buf.size()), introducer_endpoint,
+            [this](boost::system::error_code, std::size_t) {});
+    }
+
+    // void send_leave() {
+    //     msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+    //     Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_FAILURE);
+    //     std::ostringstream os;
+    //     boost::archive::text_oarchive oa(os);
+    //     oa << local_member;
+    //     failure_msg.content = os.str();
+
+    //     std::ostringstream os2;
+    //     boost::archive::text_oarchive oa2(os2);
+    //     oa2 << failure_msg;
+    //     auto buf = os2.str();
+
+    //     ping_timer_.cancel();
+    //     ping_timeout_timer_.cancel();
+
+    //     socket_.send_to(
+    //         boost::asio::buffer(buf.data(), buf.size()), introducer_endpoint
+    //     );
+
+    //     io_context_.stop();
+    // }
+
     void read_input() {
         boost::asio::async_read_until(input_stream_, input_buffer_, '\n',
             [this](const boost::system::error_code& ec, std::size_t length) {
@@ -752,7 +788,7 @@ private:
                         send_join();
                     }
                     else if (line == "list_self") {
-                        std::cout << "local_endpoint" << local_identifier << std::endl;
+                        std::cout << "local_endpoint: " << local_member.endpoint << "(" << local_member.timestamp << ")" << std::endl;
                     }
                     else if (line == "list_mem") {
                         std::lock_guard<std::mutex> lock(memberlist_mutex);
@@ -774,8 +810,10 @@ private:
                             std::cout << "Suspicion: disabled" << std::endl;
                         }
                     }
-                    else if (line == "LEAVE") {
-                        // send_leave();
+                    else if (line == "leave") {
+                        ping_timer_.cancel();
+                        ping_timeout_timer_.cancel();
+                        io_context_.stop();
                     }
                     // Schedule the next read operation
                     read_input();
@@ -784,31 +822,8 @@ private:
                 }
             });
     }
-
-    void send_join() {
-        Message join("Join", 0, "", JOIN);
-        // std::cout << "Send JOIN message to: " << introducer_endpoint << std::endl;
-        std::ostringstream os;
-        boost::archive::text_oarchive oa(os);
-        oa << join;
-        auto buf = os.str();
-        socket_.async_send_to(
-            boost::asio::buffer(buf.data(), buf.size()), introducer_endpoint,
-            [this](boost::system::error_code, std::size_t) {});
-    }
-
-    // void send_leave() {
-    //     Message leave("Leave", 0, LEAVE);
-    //     std::ostringstream os;
-    //     boost::archive::text_oarchive oa(os);
-    //     oa << leave;
-    //     auto buf = os.str();
-    //     remote_endpoint_ = *resolver.resolve(udp::v4(), "localhost", "9000").begin();
-    //     socket_.async_send_to(
-    //         boost::asio::buffer(buf.data(), buf.size()), remote_endpoint_,
-    //         [this](boost::system::error_code /*ec*/, std::size_t /*bytes_sent*/) {});
-    // }
 };
+
 
 int main() {
     try {
