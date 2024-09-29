@@ -635,7 +635,7 @@ private:
         boost::asio::async_read_until(input_stream_, input_buffer_, '\n',
             [this](const boost::system::error_code& ec, std::size_t length) {
                 (void)length;
-                if (!e  c) {
+                if (!ec) {
                     std::istream is(&input_buffer_);
                     std::string line;
                     std::getline(is, line);
