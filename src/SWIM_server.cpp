@@ -17,7 +17,7 @@
 #include <unordered_set>
 
 #define LISTEN_PORT 4950
-#define PING_INTERVAL 2000ms
+#define PING_INTERVAL 1000ms
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
 #define CLEANUP_INTERVAL 300s
