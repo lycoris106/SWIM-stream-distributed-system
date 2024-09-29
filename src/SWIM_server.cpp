@@ -76,6 +76,7 @@ enum MessageType {
     LEAVE,  // Leaving the group
     MEMBER,  // Member list
     PING_SUSPECT,
+    PING_ALIVE,
     PING_FAILURE,  // Ping failure
     PING_JOIN,  // Ping join
     PING_LEAVE  // Ping leave
@@ -355,10 +356,26 @@ private:
                 std::lock_guard<std::mutex> lock(memberId_mutex);
 
                 if (suspicion_mode_ && suspected_nodes.count(member_list[member_id].endpoint) > 0) { // if not already set
+                    std::lock_guard<std::mutex> lock(suspectSet_mutex);
                     logMessage(LogLevel::INFO, "Removing member_id " + std::to_string(member_id) + " from suspect set.");
                     // std::cout << "Removing member_id " << member_id << " from suspect set." << std::endl;
                     suspected_nodes[member_list[member_id].endpoint]->cancel();
                     suspected_nodes.erase(member_list[member_id].endpoint);
+
+                    // Send ping alive
+                    {
+                        std::lock_guard<std::mutex> lock(message_queue_mutex);
+
+                        msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_ALIVE);
+                        std::ostringstream os;
+                        boost::archive::text_oarchive oa(os);
+                        oa << member_list[member_id];
+                        alive_msg.content = os.str();
+
+                        QueuedMessage qm(alive_msg);
+                        addMessage(qm);
+                    }
                 }
             }
         }
@@ -472,6 +489,32 @@ private:
         //     std::lock_guard<std::mutex> lock(memberlist_mutex);
         //     member_list.erase(std::remove(member_list.begin(), member_list.end(), remote_endpoint), member_list.end());
         // }
+        else if (msg.type == PING_ALIVE) {
+            Member alive_member;
+            std::istringstream is(msg.content);
+            boost::archive::text_iarchive ia(is);
+            ia >> alive_member;
+            logMessage(LogLevel::INFO, "Received PING_ALIVE of alive member: " + alive_member.endpoint.address().to_string());
+
+            std::lock_guard<std::mutex> lock(suspectSet_mutex);
+            if (suspected_nodes.count(alive_member.endpoint) > 0) {
+                logMessage(LogLevel::INFO, "Removing alive member from suspect set.");
+                suspected_nodes[alive_member.endpoint]->cancel();
+                suspected_nodes.erase(alive_member.endpoint);
+
+                QueuedMessage qm(msg);
+                addMessage(qm);
+            }
+
+            Message ack("ACK", msg.pingId, msg.id, ACK);
+            std::ostringstream os;
+            boost::archive::text_oarchive oa(os);
+            oa << ack;
+            auto buf = os.str();
+            socket_.async_send_to(
+                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
+                [this](boost::system::error_code, std::size_t) {});
+        }
         else if (msg.type == PING_FAILURE) {
 
             // std::cout << "Received PING_FAILURE message from " << remote_endpoint << std::endl;
@@ -493,6 +536,12 @@ private:
 
                 QueuedMessage qm(msg);
                 addMessage(qm);
+            }
+
+            if (suspected_nodes.count(failed_member.endpoint) > 0) {
+                logMessage(LogLevel::INFO, "Removing failed member from suspect set.");
+                suspected_nodes[failed_member.endpoint]->cancel();
+                suspected_nodes.erase(failed_member.endpoint);
             }
 
             Message ack("ACK", msg.pingId, msg.id, ACK);
@@ -673,7 +722,8 @@ private:
                 // std::cout << "Removed failed endpoint from member list due to timeout." << std::endl;
             }
 
-            if (suspicion_mode_) {
+            // if (suspicion_mode_) {
+            if (suspected_nodes.count(member.endpoint) > 0) {
                 suspected_nodes.erase(member.endpoint);
             }
 
