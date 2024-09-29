@@ -20,7 +20,10 @@
 #define PING_INTERVAL 2000ms
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
-#define PING_ROUNDS 3
+#define CLEANUP_INTERVAL 300s
+#define PING_ROUNDS 5
+#define MAX_QUEUE_SIZE 8
+#define LOGNAME "server.log"
 #define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
 
 using boost::asio::ip::udp;
@@ -52,7 +55,7 @@ std::string logLevelToString(LogLevel level) {
 }
 
 void logMessage(LogLevel level, const std::string& message) {
-    std::ofstream logFile("server.log", std::ios_base::app);
+    std::ofstream logFile(LOGNAME, std::ios_base::app);
     if (logFile.is_open()) {
         logFile << "[" << getCurrentTime() << "] "
                 << "[" << logLevelToString(level) << "] "
@@ -88,20 +91,22 @@ enum class Status {
 // The Message struct encapsulates all data for messages sent between the client and server
 struct Message {
     std::string content;  // Main message content
-    int id;               // Unique identifier for each message
+    unsigned pingId;      // Unique identifier for each ping
+    std::string id;       // Unique identifier for each msg (not ping)
     MessageType type;     // Type of message
 
     // Default constructor for serialization
-    Message() : content(""), id(0), type(PING) {}
+    Message() : content(""), pingId(0), id(""), type(PING) {}
 
     // Constructor for creating a message with content, id, and type
-    Message(std::string c, int i, MessageType t) : content(c), id(i), type(t) {}
+    Message(std::string c, unsigned int p, std::string i, MessageType t) : content(c), pingId(p), id(i), type(t) {}
 
     // Serialize function to support Boost.Serialization of this object
     template<class Archive>
     void serialize(Archive & ar, const unsigned int version) {
         (void)version;
         ar & content;
+        ar & pingId;
         ar & id;
         ar & type;
     }
@@ -140,20 +145,20 @@ struct EndpointEqual {
     }
 };
 
-struct MessageHash {
-    size_t operator()(const Message& msg) const {
-        std::hash<std::string> hasher;
-        // return hasher(msg.content) ^ (hasher(std::to_string(msg.id)) << 1) ^ (hasher(std::to_string(msg.type)) << 2);
-        return hasher(msg.content) ^ (hasher(std::to_string(msg.type)) << 1);
-    }
-};
+// struct MessageHash {
+//     size_t operator()(const Message& msg) const {
+//         std::hash<std::string> hasher;
+//         // return hasher(msg.content) ^ (hasher(std::to_string(msg.id)) << 1) ^ (hasher(std::to_string(msg.type)) << 2);
+//         return hasher(msg.content) ^ (hasher(std::to_string(msg.type)) << 1);
+//     }
+// };
 
-struct MessageEqual {
-    bool operator()(const Message& lhs, const Message& rhs) const {
-        // return lhs.id == rhs.id && lhs.type == rhs.type && lhs.content == rhs.content;
-        return lhs.content == rhs.content && lhs.type == rhs.type;
-    }
-};
+// struct MessageEqual {
+//     bool operator()(const Message& lhs, const Message& rhs) const {
+//         // return lhs.id == rhs.id && lhs.type == rhs.type && lhs.content == rhs.content;
+//         return lhs.content == rhs.content && lhs.type == rhs.type;
+//     }
+// };
 
 struct QueuedMessage {
     Message message;
@@ -204,7 +209,9 @@ public:
           suspicion_mode_(false),
           ping_timer_(io_context),
           ping_timeout_timer_(io_context),
+          cleanup_timer_(io_context),
           ping_id_(0),
+          msg_id_(0),
           input_stream_(io_context, ::dup(STDIN_FILENO)) {
         try
         {
@@ -214,6 +221,7 @@ public:
 
             socket_.connect(endpoint);
             local_endpoint = socket_.local_endpoint();
+            local_identifier = local_endpoint.address().to_string();
             std::cout << "Local endpoint: " << local_endpoint << std::endl;
             socket_.close();
 
@@ -231,6 +239,7 @@ public:
         read_input();
         start_receive();
         schedule_ping();
+        // schedule_cleanup();
     }
 
 private:
@@ -239,15 +248,19 @@ private:
     udp::socket socket_;
     bool suspicion_mode_;
     udp::endpoint local_endpoint;
+    std::string local_identifier;
     udp::endpoint introducer_endpoint;
     boost::asio::steady_timer ping_timer_;
     boost::asio::steady_timer ping_timeout_timer_;
+    boost::asio::steady_timer cleanup_timer_;
     unsigned int ping_id_;
+    unsigned int msg_id_;
     std::mutex memberlist_mutex;
     std::mutex memberId_mutex;
     std::mutex suspectSet_mutex;
     std::array<char, 1024> recv_buffer_;
     std::vector<Member> member_list;
+    std::unordered_set<std::string> processed_msg;
     std::unordered_map<udp::endpoint, std::shared_ptr<boost::asio::steady_timer>, EndpointHash, EndpointEqual> suspected_nodes;
     int member_id;
     boost::asio::posix::stream_descriptor input_stream_;
@@ -261,6 +274,45 @@ private:
             [&new_member](const Member& member) {
                 return member.endpoint == new_member.endpoint; // Compare based on endpoint
             }) != members.end();
+    }
+
+    void addMessage(const QueuedMessage& msg) {
+        if (processed_msg.find(msg.message.id) == processed_msg.end()) {
+            message_queue.push_back(msg);
+            processed_msg.insert(msg.message.id);
+
+            if (message_queue.size() > MAX_QUEUE_SIZE) {
+                logMessage(LogLevel::WARNING, "Exceeded Maximum Queue size, dropping the oldest...");
+                message_queue.pop_front();  // Remove oldest message if queue is full
+            }
+        }
+        else {
+            // logMessage(LogLevel::INFO, "Skipping processed message " + msg.message.id);
+            std::cout << "Skipping processed message " + msg.message.id << std::endl;
+        }
+    }
+
+    void schedule_cleanup() {
+        cleanup_timer_.expires_after(CLEANUP_INTERVAL);
+        cleanup_timer_.async_wait([this](const boost::system::error_code& ec) {
+            if (!ec) {
+                cleanupProcessedMsg();
+                schedule_cleanup();
+            }
+        });
+    }
+
+    void cleanupProcessedMsg() {
+        auto now = std::chrono::system_clock::now();
+        (void) now;
+        // auto it = processed_msg.begin();
+        // while (it != processed_msg.end()) {
+        //     if (now - std::chrono::system_clock::from_time_t(std::stoull(*it)) > MESSAGE_EXPIRY) {
+        //         it = processed_msg.erase(it);
+        //     } else {
+        //         ++it;
+        //     }
+        // }
     }
 
 
@@ -283,10 +335,10 @@ private:
 
     void process_message(const Message& msg, udp::endpoint remote_endpoint) {
         if (msg.type == PING) {
-            logMessage(LogLevel::INFO, "Received Ping with ID: " + std::to_string(msg.id));
+            logMessage(LogLevel::INFO, "Received Ping with ID: " + msg.pingId);
             // std::cout << "Received Ping with ID: " << msg.id << std::endl;
             // Send an ACK back to the sender
-            Message ack("ACK", msg.id, ACK);
+            Message ack("ACK", msg.pingId, "", ACK);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << ack;
@@ -296,7 +348,7 @@ private:
                 [this](boost::system::error_code /*ec*/, std::size_t /*bytes_sent*/) {});
         }
         else if (msg.type == ACK) {
-            if (msg.id == ping_id_) {
+            if (msg.pingId == ping_id_) {
                 // std::cout << "ACK received for Ping ID " << msg.id << " from " << remote_endpoint <<  "." << std::endl;
                 // Cancel the ping timeout timer as the ACK was received in time
                 ping_timeout_timer_.cancel();
@@ -319,7 +371,7 @@ private:
                 member_list.push_back(joined_member);
             }
 
-            Message member_list_msg("", 0, MEMBER);
+            Message member_list_msg("Member", 0, "", MEMBER);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << member_list;  // Serialize the vector directly
@@ -329,7 +381,7 @@ private:
             boost::archive::text_oarchive oa2(os2);
             oa2 << member_list_msg;
             auto buf = os2.str();
-            logMessage(LogLevel::INFO, "Sending MEMBER message to " + buf);
+            logMessage(LogLevel::INFO, "Sending MEMBER message:" + buf + " to " + remote_endpoint.address().to_string());
             // std::cout << "Sending MEMBER message to " << buf << std::endl;
             socket_.async_send_to(
                 boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
@@ -338,7 +390,9 @@ private:
             // Append PING_JOIN message to the queue
             {
                 std::lock_guard<std::mutex> lock(message_queue_mutex);
-                Message join_msg("", 0, PING_JOIN);
+
+                msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+                Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_JOIN);
                 std::ostringstream os;
                 boost::archive::text_oarchive oa(os);
                 oa << joined_member;
@@ -400,11 +454,11 @@ private:
                     start_fail_timeout(suspected_member);
 
                     QueuedMessage qm(msg);
-                    message_queue.push_back(qm);
+                    addMessage(qm);
                 }
             }
 
-            Message ack("ACK", msg.id, ACK);
+            Message ack("ACK", msg.pingId, msg.id, ACK);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << ack;
@@ -438,10 +492,10 @@ private:
                 // std::cout << "Removed failed endpoint from member list." << std::endl;
 
                 QueuedMessage qm(msg);
-                message_queue.push_back(qm);
+                addMessage(qm);
             }
 
-            Message ack("ACK", msg.id, ACK);
+            Message ack("ACK", msg.pingId, msg.id, ACK);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << ack;
@@ -471,7 +525,7 @@ private:
                 message_queue.push_back(qm);
             }
 
-            Message ack("ACK", msg.id, ACK);
+            Message ack("ACK", msg.pingId, msg.id, ACK);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << ack;
@@ -516,8 +570,9 @@ private:
         if (ping_id_ == INT_MAX) {
             ping_id_ = 0;
         }
-        Message ping("Ping", ++ping_id_, PING);
-        if (message_queue.size() > 0) {
+        ping_id_ += 1;
+        Message ping("Ping", ping_id_, "", PING);
+        while (message_queue.size() > 0) {
             QueuedMessage& qm = message_queue.front();
             if (qm.rounds_remaining-- == 0) { // Remove message from queue
                 // message_set.erase(qm.message);
@@ -526,8 +581,10 @@ private:
             }
             else {
                 ping = qm.message;
-                ping.id = ping_id_;
+                ping.pingId = ping_id_;
+                logMessage(LogLevel::INFO, "Sending queued message: " + ping.content);
                 // std::cout << "Sending queued message: " << ping.content << std::endl;
+                break;
             }
         }
         std::ostringstream os;
@@ -547,7 +604,8 @@ private:
                 start_fail_timeout(member_list[member_id]);
             });
         }
-        logMessage(LogLevel::INFO, "Ping sent with ID: " + std::to_string(ping_id_) + " to " + member_list[member_id].endpoint.address().to_string());
+        logMessage(LogLevel::INFO, "Ping sent with pingID: " + std::to_string(ping_id_)
+         + " to " + member_list[member_id].endpoint.address().to_string());
         // std::cout << "Ping sent with ID: " << ping_id_ << " to " << member_list[member_id].endpoint << std::endl;
     }
 
@@ -566,15 +624,15 @@ private:
                 suspected_nodes[member.endpoint] = timer;
                 // std::cout << "Timer set for "<< member.endpoint.address().to_string() << std::endl;
 
-
-                Message suspect_msg("", 0, PING_SUSPECT);
+                msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+                Message suspect_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_SUSPECT);
                 std::ostringstream os;
                 boost::archive::text_oarchive oa(os);
                 oa << member;
                 suspect_msg.content = os.str();
 
                 QueuedMessage qm(suspect_msg);
-                message_queue.push_back(qm);
+                addMessage(qm);
 
 
 
@@ -611,7 +669,7 @@ private:
             auto new_size = member_list.size();
 
             if (original_size != new_size) {
-                logMessage(LogLevel::INFO, "Removed failed endpoint " + member.endpoint.address().to_string() + "from member list due to timeout.");
+                logMessage(LogLevel::INFO, "Removed failed endpoint " + member.endpoint.address().to_string() + " from member list due to timeout.");
                 // std::cout << "Removed failed endpoint from member list due to timeout." << std::endl;
             }
 
@@ -620,14 +678,15 @@ private:
             }
 
             // Send a PING_FAILURE message
-            Message failure_msg("", 0, PING_FAILURE);
+            msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+            Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_FAILURE);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << member;
             failure_msg.content = os.str();
 
             QueuedMessage qm(failure_msg);
-            message_queue.push_back(qm);
+            addMessage(qm);
         }
     }
 
@@ -635,7 +694,7 @@ private:
         boost::asio::async_read_until(input_stream_, input_buffer_, '\n',
             [this](const boost::system::error_code& ec, std::size_t length) {
                 (void)length;
-                if (!e  c) {
+                if (!ec) {
                     std::istream is(&input_buffer_);
                     std::string line;
                     std::getline(is, line);
@@ -643,7 +702,7 @@ private:
                         send_join();
                     }
                     else if (line == "list_self") {
-                        std::cout << "local_endpoint" << local_endpoint.address().to_string() << std::endl;
+                        std::cout << "local_endpoint" << local_identifier << std::endl;
                     }
                     else if (line == "list_mem") {
                         std::lock_guard<std::mutex> lock(memberlist_mutex);
@@ -677,7 +736,7 @@ private:
     }
 
     void send_join() {
-        Message join("Join", 0, JOIN);
+        Message join("Join", 0, "", JOIN);
         // std::cout << "Send JOIN message to: " << introducer_endpoint << std::endl;
         std::ostringstream os;
         boost::archive::text_oarchive oa(os);
@@ -703,6 +762,17 @@ private:
 
 int main() {
     try {
+        if (std::ifstream(LOGNAME)) {
+            std::remove(LOGNAME);
+        }
+        std::ofstream logFile(LOGNAME);
+        if (logFile.is_open()) {
+            std::cout << "Log file created.\n";
+            logFile.close();
+        } else {
+            std::cerr << "Error creating the log file.\n";
+        }
+
         boost::asio::io_context io_context;
         SWIM_server SWIM_server(io_context, LISTEN_PORT);
         io_context.run();
