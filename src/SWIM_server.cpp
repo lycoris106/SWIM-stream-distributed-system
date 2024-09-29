@@ -17,14 +17,14 @@
 #include <unordered_set>
 
 #define LISTEN_PORT 4950
-#define PING_INTERVAL 1000ms
+#define PING_INTERVAL 2000ms
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
 #define CLEANUP_INTERVAL 300s
 #define PING_ROUNDS 5
 #define MAX_QUEUE_SIZE 8
 #define LOGNAME "server.log"
-#define INTRODUCER "fa24-cs425-5301.cs.illinois.edu"
+#define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
 
 using boost::asio::ip::udp;
 using namespace std::chrono_literals;
