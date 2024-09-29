@@ -24,7 +24,7 @@
 #define PING_ROUNDS 5
 #define MAX_QUEUE_SIZE 8
 #define LOGNAME "server.log"
-#define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
+#define INTRODUCER "fa24-cs425-5301.cs.illinois.edu"
 
 using boost::asio::ip::udp;
 using namespace std::chrono_literals;
@@ -465,6 +465,8 @@ private:
             std::cout << "Received PING_SUSPECT of suspected member: " << suspected_member.endpoint << std::endl;
             if (local_endpoint == suspected_member.endpoint) {
                 std::cout << "Sending ALIVE myself... " << std::endl;
+            } else if (!memberExists(member_list, suspected_member)) { 
+                logMessage(LogLevel::INFO, "Suspected member not in member list, skipping...");
             } else {
                 std::lock_guard<std::mutex> lock(suspectSet_mutex);
                 // Add the target to the suspect set if not already
