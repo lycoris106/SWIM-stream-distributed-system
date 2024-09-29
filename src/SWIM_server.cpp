@@ -82,7 +82,7 @@ enum MessageType {
     PING_ALIVE,
     PING_FAILURE,  // Ping failure
     PING_JOIN,  // Ping join
-    PING_LEAVE  // Ping leave
+    PING_SUSPICION_MODE,
 };
 
 enum class Status {
@@ -581,7 +581,7 @@ private:
                 // std::cout << "Added joined endpoint to member list." << std::endl;
 
                 QueuedMessage qm(msg);
-                message_queue.push_back(qm);
+                addMessage(qm);
             }
 
             Message ack("ACK", msg.pingId, msg.id, ACK);
@@ -592,6 +592,25 @@ private:
             socket_.async_send_to(
                 boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
                 [this](boost::system::error_code, std::size_t) {});
+        }
+        else if (msg.type == PING_SUSPICION_MODE) {
+            logMessage(LogLevel::INFO, "Received PING_SUSPICION_MODE message from " + remote_endpoint.address().to_string());
+            suspicion_mode_ = msg.content == "enable";
+
+            QueuedMessage qm(msg);
+            addMessage(qm);
+
+            Message ack("ACK", msg.pingId, msg.id, ACK);
+            std::ostringstream os;
+            boost::archive::text_oarchive oa(os);
+            oa << ack;
+            auto buf = os.str();
+            socket_.async_send_to(
+                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
+                [this](boost::system::error_code, std::size_t) {});
+        }
+        else {
+            logMessage(LogLevel::WARNING, "Received unknown message type, skipping...");
         }
     }
 
@@ -762,28 +781,14 @@ private:
             [this](boost::system::error_code, std::size_t) {});
     }
 
-    // void send_leave() {
-    //     msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-    //     Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_FAILURE);
-    //     std::ostringstream os;
-    //     boost::archive::text_oarchive oa(os);
-    //     oa << local_member;
-    //     failure_msg.content = os.str();
+    void add_suspicion_mode_msg() {
+        msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+        Message sus_mode_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_SUSPICION_MODE);
+        sus_mode_msg.content = suspicion_mode_ ? "enable" : "disable";
 
-    //     std::ostringstream os2;
-    //     boost::archive::text_oarchive oa2(os2);
-    //     oa2 << failure_msg;
-    //     auto buf = os2.str();
-
-    //     ping_timer_.cancel();
-    //     ping_timeout_timer_.cancel();
-
-    //     socket_.send_to(
-    //         boost::asio::buffer(buf.data(), buf.size()), introducer_endpoint
-    //     );
-
-    //     io_context_.stop();
-    // }
+        QueuedMessage qm(sus_mode_msg);
+        addMessage(qm);
+    }
 
     void read_input() {
         boost::asio::async_read_until(input_stream_, input_buffer_, '\n',
@@ -815,9 +820,11 @@ private:
                     }
                     else if (line == "enable_sus") {
                         suspicion_mode_ = true;
+                        add_suspicion_mode_msg();
                     }
                     else if (line == "disable_sus") {
                         suspicion_mode_ = false;
+                        add_suspicion_mode_msg();
                     }
                     else if (line == "status_sus") {
                         if (suspicion_mode_) {

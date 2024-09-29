@@ -2,7 +2,7 @@
 #include <boost/asio.hpp>
 #include "util_function.h"
 
-#define LISTEN_PORT 4950
+#define LISTEN_PORT 5950
 
 using boost::asio::ip::tcp;
 

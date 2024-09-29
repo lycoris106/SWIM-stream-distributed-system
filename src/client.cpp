@@ -8,7 +8,7 @@
 #include <boost/asio.hpp>
 #include "util_function.h"
 
-#define LISTEN_PORT 4950
+#define LISTEN_PORT 5950
 #define N 10
 
 using boost::asio::ip::tcp;
@@ -58,7 +58,8 @@ int main(int argc, char* argv[]) {
             ssserver << "fa24-cs425-53" << machines[i] << ".cs.illinois.edu";
             servers.push_back(ssserver.str());
 
-            ssfilename << "./log/vm" << i + 1 << ".log";
+            // ssfilename << "./log/vm" << i + 1 << ".log";
+            ssfilename << "server.log";
             std::string filename = ssfilename.str();
             std::string request = std::string("grep") + " " + option + " " + patterns + " " + filename;
 
