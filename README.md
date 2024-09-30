@@ -62,11 +62,11 @@ $ ./SWIM_server
 
 4. Command
 ```
-$ join // 
-$ leave //
-$ list_mem // 
-$ list_suspected // 
-$ enable_sus // 
-$ disable_sus // 
-$ status_sus // 
+$ join              // current node joins
+$ leave             // current node leaves
+$ list_mem          // list the membership list for the current node
+$ list_suspected    // list the suspected list for the current node
+$ enable_sus        // enable suspicion mechanism
+$ disable_sus       // disable suspicion mechanism
+$ status_sus        // show current status of suspicion
 ``` 
