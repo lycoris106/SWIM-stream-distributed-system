@@ -117,7 +117,7 @@ struct Message {
         ar & pingId;
         ar & id;
         ar & type;
-        // ar & content_type;
+        ar & content_type;
     }
 };
 
@@ -596,6 +596,7 @@ private:
                 ping = qm.message;
                 ping.pingId = ping_id_;
                 logMessage(LogLevel::INFO, "Sending queued message: " + ping.content);
+                std::cout << "Sending queued message: " << ping.content << ", msg type: " << ping.content_type << std::endl;
                 // std::cout << "Sending queued message: " << ping.content << std::endl;
                 break;
             }
