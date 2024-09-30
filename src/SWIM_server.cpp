@@ -465,6 +465,7 @@ private:
                 oa << member_list[member_id];
                 alive_msg.content = os.str();
 
+                std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
                 QueuedMessage qm(alive_msg);
                 addMessage(qm);
             }
@@ -503,6 +504,7 @@ private:
 
                 start_fail_timeout(suspected_member);
 
+                std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
                 QueuedMessage qm(msg);
                 addMessage(qm);
             }
@@ -522,6 +524,7 @@ private:
             suspected_nodes[alive_member.endpoint]->cancel();
             suspected_nodes.erase(alive_member.endpoint);
 
+            std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
             QueuedMessage qm(msg);
             addMessage(qm);
         }
@@ -545,6 +548,7 @@ private:
             logMessage(LogLevel::INFO, "Removed failed endpoint from member list.");
             // std::cout << "Removed failed endpoint from member list." << std::endl;
 
+            std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
             QueuedMessage qm(msg);
             addMessage(qm);
         }
@@ -571,16 +575,18 @@ private:
             member_list.push_back(joined_member);
             logMessage(LogLevel::INFO, "Added joined endpoint to member list.");
             // std::cout << "Added joined endpoint to member list." << std::endl;
-
-            QueuedMessage qm(msg);
-            addMessage(qm);
         }
+
+        std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
+        QueuedMessage qm(msg);
+        addMessage(qm);
     }
 
     void do_suspicions_mode(const Message& msg) {
         logMessage(LogLevel::INFO, "Received PING_SUSPICION_MODE message");
         suspicion_mode_ = msg.content == "enable";
 
+        std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
         QueuedMessage qm(msg);
         addMessage(qm);
     }
@@ -709,6 +715,7 @@ private:
                 oa << member;
                 suspect_msg.content = os.str();
 
+                std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
                 QueuedMessage qm(suspect_msg);
                 addMessage(qm);
 
@@ -764,6 +771,7 @@ private:
             oa << member;
             failure_msg.content = os.str();
 
+            std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
             QueuedMessage qm(failure_msg);
             addMessage(qm);
         }
@@ -786,6 +794,7 @@ private:
         Message sus_mode_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_SUSPICION_MODE);
         sus_mode_msg.content = suspicion_mode_ ? "enable" : "disable";
 
+        std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
         QueuedMessage qm(sus_mode_msg);
         addMessage(qm);
     }
