@@ -659,23 +659,23 @@ private:
             boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
             [this](boost::system::error_code, std::size_t) {});
 
-        std::lock_guard<std::mutex> lock(message_queue_mutex);
-        while (message_queue.size() > 0) {
-            QueuedMessage& qm = message_queue.front();
-            if (qm.rounds_remaining-- == 0) { // Remove message from queue
-                // message_set.erase(qm.message);
-                // std::cout << "Removed message from queue: " << qm.message.content << std::endl;
-                message_queue.pop_front();
-            }
-            else {
-                ack = qm.message;
-                ack.type = ACK;
-                ack.pingId = msg.pingId;
-                logMessage(LogLevel::INFO, "Sending queued message: " + ack.content);
-                // std::cout << "Sending queued message: " << ping.content << std::endl;
-                break;
-            }
-        }
+        // std::lock_guard<std::mutex> lock(message_queue_mutex);
+        // while (message_queue.size() > 0) {
+        //     QueuedMessage& qm = message_queue.front();
+        //     if (qm.rounds_remaining-- == 0) { // Remove message from queue
+        //         // message_set.erase(qm.message);
+        //         // std::cout << "Removed message from queue: " << qm.message.content << std::endl;
+        //         message_queue.pop_front();
+        //     }
+        //     else {
+        //         ack = qm.message;
+        //         ack.type = ACK;
+        //         ack.pingId = msg.pingId;
+        //         logMessage(LogLevel::INFO, "Sending queued message: " + ack.content);
+        //         // std::cout << "Sending queued message: " << ping.content << std::endl;
+        //         break;
+        //     }
+        // }
     }
 
     void start_suspect_timeout(Member member) {
