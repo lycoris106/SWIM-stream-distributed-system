@@ -37,3 +37,36 @@ $ ./server
 $./client [OPTION]... PATTERNS
 ```
 
+# MP2
+
+## Prerequisites
+- C++ compiler
+- Install the Boost library
+
+## Project Setup
+
+1. Clone the repository:
+```
+$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
+$ cd g53
+```
+2. Run Makefile:
+```
+$ make
+```
+
+3. Open SWIM_server on each machine
+```
+$ ./SWIM_server
+```
+
+4. Command
+```
+$ join // 
+$ leave //
+$ list_mem // 
+$ list_suspected // 
+$ enable_sus // 
+$ disable_sus // 
+$ status_sus // 
+``` 
