@@ -666,14 +666,6 @@ private:
 
     void send_ACK(const Message& msg, const udp::endpoint& remote_endpoint) {
         Message ack("ACK", msg.pingId, msg.id, ACK, NORMAL);
-        std::ostringstream os;
-        boost::archive::text_oarchive oa(os);
-        oa << ack;
-        auto buf = os.str();
-        socket_.async_send_to(
-            boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-            [this](boost::system::error_code, std::size_t) {});
-
         std::lock_guard<std::mutex> lock(message_queue_mutex);
         while (message_queue.size() > 0) {
             QueuedMessage& qm = message_queue.front();
@@ -691,6 +683,14 @@ private:
                 break;
             }
         }
+
+        std::ostringstream os;
+        boost::archive::text_oarchive oa(os);
+        oa << ack;
+        auto buf = os.str();
+        socket_.async_send_to(
+            boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
+            [this](boost::system::error_code, std::size_t) {});
     }
 
     void start_suspect_timeout(Member member) {
