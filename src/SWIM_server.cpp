@@ -294,7 +294,6 @@ private:
     }
 
     void addMessage(const QueuedMessage& msg) {
-        std::lock_guard<std::mutex> lock(message_queue_mutex);
         if (processed_msg.find(msg.message.id) == processed_msg.end()) {
             message_queue.push_back(msg);
             processed_msg.insert(msg.message.id);
@@ -379,6 +378,7 @@ private:
 
                     // Send ping alive
                     {
+                        std::lock_guard<std::mutex> lock(message_queue_mutex);
                         msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
                         Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_ALIVE);
                         std::ostringstream os;
@@ -419,6 +419,7 @@ private:
 
             // Append PING_JOIN message to the queue
             {
+                std::lock_guard<std::mutex> lock(message_queue_mutex);
                 msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
                 Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_JOIN);
                 std::ostringstream os;
@@ -481,6 +482,7 @@ private:
 
                     start_fail_timeout(suspected_member);
 
+                    std::lock_guard<std::mutex> lock(message_queue_mutex);
                     QueuedMessage qm(msg);
                     addMessage(qm);
                 }
@@ -501,6 +503,7 @@ private:
                 suspected_nodes[alive_member.endpoint]->cancel();
                 suspected_nodes.erase(alive_member.endpoint);
 
+                std::lock_guard<std::mutex> lock(message_queue_mutex);
                 QueuedMessage qm(msg);
                 addMessage(qm);
             }
@@ -526,6 +529,7 @@ private:
                 logMessage(LogLevel::INFO, "Removed failed endpoint from member list.");
                 // std::cout << "Removed failed endpoint from member list." << std::endl;
 
+                std::lock_guard<std::mutex> lock(message_queue_mutex);
                 QueuedMessage qm(msg);
                 addMessage(qm);
             }
