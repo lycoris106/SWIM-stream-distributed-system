@@ -16,7 +16,7 @@
 #include <boost/serialization/vector.hpp>
 #include <unordered_set>
 
-#define LISTEN_PORT 4950
+#define LISTEN_PORT 6950
 #define PING_INTERVAL 2000ms
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
@@ -76,13 +76,16 @@ enum MessageType {
     PING,   // Used to manage ping operations
     ACK,    // Acknowledgments for received pings
     JOIN,   // Joining the group
-    LEAVE,  // Leaving the group
     MEMBER,  // Member list
-    PING_SUSPECT,
-    PING_ALIVE,
-    PING_FAILURE,  // Ping failure
-    PING_JOIN,  // Ping join
-    PING_SUSPICION_MODE,
+};
+
+enum MessageContentType {
+    NORMAL,
+    DIS_SUSPECT,
+    DIS_ALIVE,
+    DIS_FAILURE,
+    DIS_JOIN,
+    DIS_SUSPICION_MODE,
 };
 
 enum class Status {
@@ -98,12 +101,13 @@ struct Message {
     unsigned pingId;      // Unique identifier for each ping
     std::string id;       // Unique identifier for each msg (not ping)
     MessageType type;     // Type of message
+    MessageContentType content_type;     // Type of message content
 
     // Default constructor for serialization
-    Message() : content(""), pingId(0), id(""), type(PING) {}
+    Message() : content(""), pingId(0), id(""), type(PING), content_type(NORMAL) {}
 
     // Constructor for creating a message with content, id, and type
-    Message(std::string c, unsigned int p, std::string i, MessageType t) : content(c), pingId(p), id(i), type(t) {}
+    Message(std::string c, unsigned int p, std::string i, MessageType t, MessageContentType ct) : content(c), pingId(p), id(i), type(t), content_type(ct) {}
 
     // Serialize function to support Boost.Serialization of this object
     template<class Archive>
@@ -113,6 +117,7 @@ struct Message {
         ar & pingId;
         ar & id;
         ar & type;
+        ar & content_type;
     }
 };
 
@@ -284,6 +289,7 @@ private:
     }
 
     void addMessage(const QueuedMessage& msg) {
+        std::lock_guard<std::mutex> lock(message_queue_mutex);
         if (processed_msg.find(msg.message.id) == processed_msg.end()) {
             message_queue.push_back(msg);
             processed_msg.insert(msg.message.id);
@@ -350,14 +356,7 @@ private:
             logMessage(LogLevel::INFO, "Received Ping with ID: " + msg.pingId);
             // std::cout << "Received Ping with ID: " << msg.id << std::endl;
             // Send an ACK back to the sender
-            Message ack("ACK", msg.pingId, "", ACK);
-            std::ostringstream os;
-            boost::archive::text_oarchive oa(os);
-            oa << ack;
-            auto buf = os.str();
-            socket_.async_send_to(
-                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-                [this](boost::system::error_code /*ec*/, std::size_t /*bytes_sent*/) {});
+            send_ACK(msg, remote_endpoint);
         }
         else if (msg.type == ACK) {
             if (msg.pingId == ping_id_) {
@@ -375,10 +374,8 @@ private:
 
                     // Send ping alive
                     {
-                        std::lock_guard<std::mutex> lock(message_queue_mutex);
-
                         msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_ALIVE);
+                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_ALIVE);
                         std::ostringstream os;
                         boost::archive::text_oarchive oa(os);
                         oa << member_list[member_id];
@@ -393,13 +390,13 @@ private:
         else if (msg.type == JOIN) {
             logMessage(LogLevel::INFO, "Received JOIN message from " + remote_endpoint.address().to_string());
             // std::cout << "Received JOIN message from " << remote_endpoint << std::endl;
-            std::lock_guard<std::mutex> lock(memberlist_mutex);
+            std::lock_guard<std::mutex> memberlist_lock(memberlist_mutex);
             Member joined_member(remote_endpoint, std::time(nullptr));
             if (!memberExists(member_list, joined_member)) {
                 member_list.push_back(joined_member);
             }
 
-            Message member_list_msg("Member", 0, "", MEMBER);
+            Message member_list_msg("Member", 0, "", MEMBER, NORMAL);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << member_list;  // Serialize the vector directly
@@ -420,14 +417,14 @@ private:
                 std::lock_guard<std::mutex> lock(message_queue_mutex);
 
                 msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_JOIN);
+                Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_JOIN);
                 std::ostringstream os;
                 boost::archive::text_oarchive oa(os);
                 oa << joined_member;
                 join_msg.content = os.str();
 
                 QueuedMessage qm(join_msg);
-                message_queue.push_back(qm);
+                addMessage(qm);
             }
         }
 
@@ -449,7 +446,7 @@ private:
             local_member = member_list.back();
         }
 
-        else if (msg.type == PING_SUSPECT) {
+        else if (msg.type == PING && msg.content_type == DIS_SUSPECT) {
             if (!suspicion_mode_) {
                 logMessage(LogLevel::WARNING, "Received PING_SUSPECT in non-sus mode, skipped");
                 // std::cout << "Received PING_SUSPECT in non-sus mode, skipped" << std::endl;
@@ -485,21 +482,14 @@ private:
                 }
             }
 
-            Message ack("ACK", msg.pingId, msg.id, ACK);
-            std::ostringstream os;
-            boost::archive::text_oarchive oa(os);
-            oa << ack;
-            auto buf = os.str();
-            socket_.async_send_to(
-                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-                [this](boost::system::error_code, std::size_t) {});
+            send_ACK(msg, remote_endpoint);
         }
         // else if (msg.type == PING_LEAVE) {
         //     std::cout << "Received PING_LEAVE message from " << remote_endpoint << std::endl;
         //     std::lock_guard<std::mutex> lock(memberlist_mutex);
         //     member_list.erase(std::remove(member_list.begin(), member_list.end(), remote_endpoint), member_list.end());
         // }
-        else if (msg.type == PING_ALIVE) {
+        else if (msg.type == PING && msg.content_type == DIS_ALIVE) {
             Member alive_member;
             std::istringstream is(msg.content);
             boost::archive::text_iarchive ia(is);
@@ -516,16 +506,9 @@ private:
                 addMessage(qm);
             }
 
-            Message ack("ACK", msg.pingId, msg.id, ACK);
-            std::ostringstream os;
-            boost::archive::text_oarchive oa(os);
-            oa << ack;
-            auto buf = os.str();
-            socket_.async_send_to(
-                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-                [this](boost::system::error_code, std::size_t) {});
+            send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_FAILURE) {
+        else if (msg.type == PING && msg.content_type == DIS_FAILURE) {
 
             // std::cout << "Received PING_FAILURE message from " << remote_endpoint << std::endl;
             Member failed_member;
@@ -554,16 +537,9 @@ private:
                 suspected_nodes.erase(failed_member.endpoint);
             }
 
-            Message ack("ACK", msg.pingId, msg.id, ACK);
-            std::ostringstream os;
-            boost::archive::text_oarchive oa(os);
-            oa << ack;
-            auto buf = os.str();
-            socket_.async_send_to(
-                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-                [this](boost::system::error_code, std::size_t) {});
+            send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_JOIN) {
+        else if (msg.type == PING && msg.content_type == DIS_JOIN) {
 
             // std::cout << "Received PING_JOIN message from " << remote_endpoint << std::endl;
             Member joined_member;
@@ -584,30 +560,16 @@ private:
                 addMessage(qm);
             }
 
-            Message ack("ACK", msg.pingId, msg.id, ACK);
-            std::ostringstream os;
-            boost::archive::text_oarchive oa(os);
-            oa << ack;
-            auto buf = os.str();
-            socket_.async_send_to(
-                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-                [this](boost::system::error_code, std::size_t) {});
+            send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_SUSPICION_MODE) {
+        else if (msg.type == PING && msg.content_type == DIS_SUSPICION_MODE) {
             logMessage(LogLevel::INFO, "Received PING_SUSPICION_MODE message from " + remote_endpoint.address().to_string());
             suspicion_mode_ = msg.content == "enable";
 
             QueuedMessage qm(msg);
             addMessage(qm);
 
-            Message ack("ACK", msg.pingId, msg.id, ACK);
-            std::ostringstream os;
-            boost::archive::text_oarchive oa(os);
-            oa << ack;
-            auto buf = os.str();
-            socket_.async_send_to(
-                boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
-                [this](boost::system::error_code, std::size_t) {});
+            send_ACK(msg, remote_endpoint);
         }
         else {
             logMessage(LogLevel::WARNING, "Received unknown message type, skipping...");
@@ -649,7 +611,8 @@ private:
             ping_id_ = 0;
         }
         ping_id_ += 1;
-        Message ping("Ping", ping_id_, "", PING);
+        Message ping("Ping", ping_id_, "", PING, NORMAL);
+        std::lock_guard<std::mutex> lock3(message_queue_mutex);
         while (message_queue.size() > 0) {
             QueuedMessage& qm = message_queue.front();
             if (qm.rounds_remaining-- == 0) { // Remove message from queue
@@ -687,6 +650,35 @@ private:
         // std::cout << "Ping sent with ID: " << ping_id_ << " to " << member_list[member_id].endpoint << std::endl;
     }
 
+    void send_ACK(const Message& msg, const udp::endpoint& remote_endpoint) {
+        Message ack("ACK", msg.pingId, msg.id, ACK, NORMAL);
+        std::ostringstream os;
+        boost::archive::text_oarchive oa(os);
+        oa << ack;
+        auto buf = os.str();
+        socket_.async_send_to(
+            boost::asio::buffer(buf.data(), buf.size()), remote_endpoint,
+            [this](boost::system::error_code, std::size_t) {});
+
+        std::lock_guard<std::mutex> lock(message_queue_mutex);
+        while (message_queue.size() > 0) {
+            QueuedMessage& qm = message_queue.front();
+            if (qm.rounds_remaining-- == 0) { // Remove message from queue
+                // message_set.erase(qm.message);
+                // std::cout << "Removed message from queue: " << qm.message.content << std::endl;
+                message_queue.pop_front();
+            }
+            else {
+                ack = qm.message;
+                ack.type = ACK;
+                ack.pingId = msg.pingId;
+                logMessage(LogLevel::INFO, "Sending queued message: " + ack.content);
+                // std::cout << "Sending queued message: " << ping.content << std::endl;
+                break;
+            }
+        }
+    }
+
     void start_suspect_timeout(Member member) {
         ping_timeout_timer_.expires_after(PING_TIMEOUT);  // Set the timeout for ACK
         ping_timeout_timer_.async_wait([this, member](const boost::system::error_code& ec) {
@@ -703,7 +695,7 @@ private:
                 // std::cout << "Timer set for "<< member.endpoint.address().to_string() << std::endl;
 
                 msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                Message suspect_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_SUSPECT);
+                Message suspect_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_SUSPECT);
                 std::ostringstream os;
                 boost::archive::text_oarchive oa(os);
                 oa << member;
@@ -758,7 +750,7 @@ private:
 
             // Send a PING_FAILURE message
             msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-            Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_FAILURE);
+            Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_FAILURE);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << member;
@@ -770,7 +762,7 @@ private:
     }
 
     void send_join() {
-        Message join("Join", 0, "", JOIN);
+        Message join("Join", 0, "", JOIN, NORMAL);
         // std::cout << "Send JOIN message to: " << introducer_endpoint << std::endl;
         std::ostringstream os;
         boost::archive::text_oarchive oa(os);
@@ -783,7 +775,7 @@ private:
 
     void add_suspicion_mode_msg() {
         msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-        Message sus_mode_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_SUSPICION_MODE);
+        Message sus_mode_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_SUSPICION_MODE);
         sus_mode_msg.content = suspicion_mode_ ? "enable" : "disable";
 
         QueuedMessage qm(sus_mode_msg);
@@ -836,9 +828,11 @@ private:
                     else if (line == "leave") {
                         leave_mode_ = true;
                         member_list = {Member(local_endpoint, std::time(nullptr))};
+                        std::lock_guard<std::mutex> lock(message_queue_mutex);
+                        std::lock_guard<std::mutex> lock2(suspectSet_mutex);
                         processed_msg.clear();
-                        suspected_nodes.clear();
                         message_queue.clear();
+                        suspected_nodes.clear();
                     }
                     // Schedule the next read operation
                     read_input();
