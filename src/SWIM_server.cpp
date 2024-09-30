@@ -414,8 +414,6 @@ private:
 
             // Append PING_JOIN message to the queue
             {
-                std::lock_guard<std::mutex> lock(message_queue_mutex);
-
                 msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
                 Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_JOIN);
                 std::ostringstream os;
@@ -460,6 +458,7 @@ private:
             ia >> suspected_member;
             logMessage(LogLevel::INFO, "Received PING_SUSPECT of suspected member: " + suspected_member.endpoint.address().to_string());
             std::cout << "Received PING_SUSPECT of suspected member: " << suspected_member.endpoint << std::endl;
+            std::lock_guard<std::mutex> memberlist_lock(memberlist_mutex);
             if (local_endpoint == suspected_member.endpoint) {
                 std::cout << "Sending ALIVE myself... " << std::endl;
             } else if (!memberExists(member_list, suspected_member)) { 
@@ -484,11 +483,6 @@ private:
 
             send_ACK(msg, remote_endpoint);
         }
-        // else if (msg.type == PING_LEAVE) {
-        //     std::cout << "Received PING_LEAVE message from " << remote_endpoint << std::endl;
-        //     std::lock_guard<std::mutex> lock(memberlist_mutex);
-        //     member_list.erase(std::remove(member_list.begin(), member_list.end(), remote_endpoint), member_list.end());
-        // }
         else if (msg.type == PING && msg.content_type == DIS_ALIVE) {
             Member alive_member;
             std::istringstream is(msg.content);
