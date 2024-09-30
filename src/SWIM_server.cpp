@@ -352,7 +352,7 @@ private:
             return;
         }
 
-        if (msg.type == PING) {
+        if (msg.type == PING && msg.content_type == NORMAL) {
             logMessage(LogLevel::INFO, "Received Ping with ID: " + msg.pingId);
             // std::cout << "Received Ping with ID: " << msg.id << std::endl;
             // Send an ACK back to the sender
