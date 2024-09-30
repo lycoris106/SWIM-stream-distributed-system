@@ -21,7 +21,7 @@
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
 #define CLEANUP_INTERVAL 300s
-#define PING_ROUNDS 5
+#define PING_ROUNDS 3
 #define MAX_QUEUE_SIZE 8
 #define LOGNAME "server.log"
 #define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
