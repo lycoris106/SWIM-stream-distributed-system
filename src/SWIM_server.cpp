@@ -77,11 +77,6 @@ enum MessageType {
     ACK,    // Acknowledgments for received pings
     JOIN,   // Joining the group
     MEMBER,  // Member list
-    PING_SUSPECT,   // Ping to suspected member
-    PING_ALIVE,     // Ping to alive member
-    PING_JOIN,      // Ping to new member
-    PING_FAILURE,   // Ping to failed member
-    PING_SUSPICION_MODE,    // Ping to switch to suspicion mode
 };
 
 enum MessageContentType {
@@ -106,13 +101,13 @@ struct Message {
     unsigned pingId;      // Unique identifier for each ping
     std::string id;       // Unique identifier for each msg (not ping)
     MessageType type;     // Type of message
-    // MessageContentType content_type;     // Type of message content
+    MessageContentType content_type;     // Type of message content
 
     // Default constructor for serialization
-    Message() : content(""), pingId(0), id(""), type(PING) {}
+    Message() : content(""), pingId(0), id(""), type(PING), content_type(NORMAL) {}
 
     // Constructor for creating a message with content, id, and type
-    Message(std::string c, unsigned int p, std::string i, MessageType t) : content(c), pingId(p), id(i), type(t) {}
+    Message(std::string c, unsigned int p, std::string i, MessageType t, MessageContentType ct) : content(c), pingId(p), id(i), type(t), content_type(ct) {}
 
     // Serialize function to support Boost.Serialization of this object
     template<class Archive>
@@ -254,7 +249,6 @@ public:
         read_input();
         start_receive();
         schedule_ping();
-        // schedule_cleanup();
     }
 
 private:
@@ -309,30 +303,6 @@ private:
         }
     }
 
-    void schedule_cleanup() {
-        cleanup_timer_.expires_after(CLEANUP_INTERVAL);
-        cleanup_timer_.async_wait([this](const boost::system::error_code& ec) {
-            if (!ec) {
-                cleanupProcessedMsg();
-                schedule_cleanup();
-            }
-        });
-    }
-
-    void cleanupProcessedMsg() {
-        auto now = std::chrono::system_clock::now();
-        (void) now;
-        // auto it = processed_msg.begin();
-        // while (it != processed_msg.end()) {
-        //     if (now - std::chrono::system_clock::from_time_t(std::stoull(*it)) > MESSAGE_EXPIRY) {
-        //         it = processed_msg.erase(it);
-        //     } else {
-        //         ++it;
-        //     }
-        // }
-    }
-
-
     void start_receive() {
         std::shared_ptr<udp::endpoint> remote_endpoint = std::make_shared<udp::endpoint>();
         socket_.async_receive_from(
@@ -380,7 +350,7 @@ private:
                     {
                         std::lock_guard<std::mutex> lock(message_queue_mutex);
                         msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_ALIVE);
+                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_ALIVE);
                         std::ostringstream os;
                         boost::archive::text_oarchive oa(os);
                         oa << member_list[member_id];
@@ -401,7 +371,7 @@ private:
                 member_list.push_back(joined_member);
             }
 
-            Message member_list_msg("Member", 0, "", MEMBER);
+            Message member_list_msg("Member", 0, "", MEMBER, NORMAL);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << member_list;  // Serialize the vector directly
@@ -421,7 +391,7 @@ private:
             {
                 std::lock_guard<std::mutex> lock(message_queue_mutex);
                 msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_JOIN);
+                Message join_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_JOIN);
                 std::ostringstream os;
                 boost::archive::text_oarchive oa(os);
                 oa << joined_member;
@@ -431,7 +401,6 @@ private:
                 addMessage(qm);
             }
         }
-
         else if (msg.type == MEMBER) {
             logMessage(LogLevel::INFO, "Received MEMBER message from " + remote_endpoint.address().to_string());
             // std::cout << "Received MEMBER message from " << remote_endpoint << std::endl;
@@ -450,7 +419,7 @@ private:
             local_member = member_list.back();
         }
 
-        else if (msg.type == PING_SUSPECT) {
+        else if (msg.type == PING && msg.content_type == DIS_SUSPECT) {
             if (!suspicion_mode_) {
                 logMessage(LogLevel::WARNING, "Received PING_SUSPECT in non-sus mode, skipped");
                 // std::cout << "Received PING_SUSPECT in non-sus mode, skipped" << std::endl;
@@ -490,7 +459,7 @@ private:
 
             send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_ALIVE) {
+        else if (msg.type == PING && msg.content_type == DIS_ALIVE) {
             Member alive_member;
             std::istringstream is(msg.content);
             boost::archive::text_iarchive ia(is);
@@ -510,7 +479,7 @@ private:
 
             send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_FAILURE) {
+        else if (msg.type == PING && msg.content_type == DIS_FAILURE) {
 
             // std::cout << "Received PING_FAILURE message from " << remote_endpoint << std::endl;
             Member failed_member;
@@ -542,7 +511,7 @@ private:
 
             send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_JOIN) {
+        else if (msg.type == PING && msg.content_type == DIS_JOIN) {
 
             // std::cout << "Received PING_JOIN message from " << remote_endpoint << std::endl;
             Member joined_member;
@@ -565,7 +534,7 @@ private:
 
             send_ACK(msg, remote_endpoint);
         }
-        else if (msg.type == PING_SUSPICION_MODE) {
+        else if (msg.type == PING && msg.content_type == DIS_SUSPICION_MODE) {
             logMessage(LogLevel::INFO, "Received PING_SUSPICION_MODE message from " + remote_endpoint.address().to_string());
             suspicion_mode_ = msg.content == "enable";
 
@@ -614,7 +583,7 @@ private:
             ping_id_ = 0;
         }
         ping_id_ += 1;
-        Message ping("Ping", ping_id_, "", PING);
+        Message ping("Ping", ping_id_, "", PING, NORMAL);
         std::lock_guard<std::mutex> lock3(message_queue_mutex);
         while (message_queue.size() > 0) {
             QueuedMessage& qm = message_queue.front();
@@ -654,7 +623,7 @@ private:
     }
 
     void send_ACK(const Message& msg, const udp::endpoint& remote_endpoint) {
-        Message ack("ACK", msg.pingId, msg.id, ACK);
+        Message ack("ACK", msg.pingId, msg.id, ACK, NORMAL);
         std::ostringstream os;
         boost::archive::text_oarchive oa(os);
         oa << ack;
@@ -698,7 +667,7 @@ private:
                 // std::cout << "Timer set for "<< member.endpoint.address().to_string() << std::endl;
 
                 msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                Message suspect_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_SUSPECT);
+                Message suspect_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_SUSPECT);
                 std::ostringstream os;
                 boost::archive::text_oarchive oa(os);
                 oa << member;
@@ -753,7 +722,7 @@ private:
 
             // Send a PING_FAILURE message
             msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-            Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_FAILURE);
+            Message failure_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_FAILURE);
             std::ostringstream os;
             boost::archive::text_oarchive oa(os);
             oa << member;
@@ -765,7 +734,7 @@ private:
     }
 
     void send_join() {
-        Message join("Join", 0, "", JOIN);
+        Message join("Join", 0, "", JOIN, NORMAL);
         // std::cout << "Send JOIN message to: " << introducer_endpoint << std::endl;
         std::ostringstream os;
         boost::archive::text_oarchive oa(os);
@@ -778,7 +747,7 @@ private:
 
     void add_suspicion_mode_msg() {
         msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-        Message sus_mode_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_SUSPICION_MODE);
+        Message sus_mode_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_SUSPICION_MODE);
         sus_mode_msg.content = suspicion_mode_ ? "enable" : "disable";
 
         QueuedMessage qm(sus_mode_msg);
