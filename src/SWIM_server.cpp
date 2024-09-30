@@ -380,7 +380,7 @@ private:
                     // Send ping alive
                     {
                         msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
-                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING);
+                        Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING_ALIVE);
                         std::ostringstream os;
                         boost::archive::text_oarchive oa(os);
                         oa << member_list[member_id];
