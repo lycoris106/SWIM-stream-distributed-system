@@ -16,7 +16,7 @@
 #include <boost/serialization/vector.hpp>
 #include <unordered_set>
 
-#define LISTEN_PORT 6950
+#define LISTEN_PORT 4950
 #define PING_INTERVAL 2000ms
 #define PING_TIMEOUT 1900ms
 #define FAIL_TIMEOUT 8500ms
@@ -339,7 +339,7 @@ private:
                 ping_timeout_timer_.cancel();
                 if (suspicion_mode_)
                     restore_suspected_nodes();
-                
+
                 if (msg.content_type != NORMAL) {
                     std::cout << "Received ACK with content type: " << msg.content_type << std::endl;
                     Message new_msg(msg);
@@ -489,7 +489,7 @@ private:
         std::lock_guard<std::mutex> memberlist_lock(memberlist_mutex);
         if (local_endpoint == suspected_member.endpoint) {
             std::cout << "Sending ALIVE myself... " << std::endl;
-        } else if (!memberExists(member_list, suspected_member)) { 
+        } else if (!memberExists(member_list, suspected_member)) {
             logMessage(LogLevel::INFO, "Suspected member not in member list, skipping...");
         } else {
             std::lock_guard<std::mutex> lock(suspectSet_mutex);
@@ -559,7 +559,7 @@ private:
             suspected_nodes.erase(failed_member.endpoint);
         }
     }
-    
+
     void do_join(const Message& msg) {
         // std::cout << "Received PING_JOIN message from " << remote_endpoint << std::endl;
         Member joined_member;
