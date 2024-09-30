@@ -287,9 +287,12 @@ private:
             }) != members.end();
     }
 
-    void addMessage(const QueuedMessage& msg) {
+    void addMessage(const QueuedMessage& msg, bool front=false) {
         if (processed_msg.find(msg.message.id) == processed_msg.end()) {
-            message_queue.push_back(msg);
+            if (front)
+                message_queue.push_front(msg);
+            else
+                message_queue.push_back(msg);
             processed_msg.insert(msg.message.id);
 
             if (message_queue.size() > MAX_QUEUE_SIZE) {
@@ -467,7 +470,7 @@ private:
 
                 std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
                 QueuedMessage qm(alive_msg);
-                addMessage(qm);
+                addMessage(qm, true);
             }
         }
     }
@@ -488,7 +491,17 @@ private:
         std::cout << "Received PING_SUSPECT of suspected member: " << suspected_member.endpoint << std::endl;
         std::lock_guard<std::mutex> memberlist_lock(memberlist_mutex);
         if (local_endpoint == suspected_member.endpoint) {
-            std::cout << "Sending ALIVE myself... " << std::endl;
+            std::lock_guard<std::mutex> lock(message_queue_mutex);
+            msg_id_ = (msg_id_ == INT_MAX)? 0 : msg_id_+1;
+            Message alive_msg("", 0, local_identifier+"-"+std::to_string(msg_id_), PING, DIS_ALIVE);
+            std::ostringstream os;
+            boost::archive::text_oarchive oa(os);
+            oa << suspected_member;
+            alive_msg.content = os.str();
+
+            std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
+            QueuedMessage qm(alive_msg);
+            addMessage(qm, true);
         } else if (!memberExists(member_list, suspected_member)) { 
             logMessage(LogLevel::INFO, "Suspected member not in member list, skipping...");
         } else {
