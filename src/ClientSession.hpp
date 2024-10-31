@@ -128,6 +128,18 @@ private:
         return route_members;
     }
 
+    void wait_for_ack(tcp::socket route_socket) {
+        auto self(shared_from_this());
+        boost::asio::async_read(route_socket, boost::asio::buffer(buffer_),
+            [this, self](boost::system::error_code ec, std::size_t length) {
+                if (!ec) {
+                    process_message(buffer_.data(), length);
+                } else {
+                    std::cerr << "Error reading ACK: " << ec.message() << std::endl;
+                }
+            });
+    }
+
     void handleClientCreate(const ClientCreateMessage& msg) {
         hydfs_file_name_ = msg.filename;
         std::vector<Member> route_members = get_route_members();
@@ -216,11 +228,6 @@ private:
         hydfs_file_name_ = msg.filename;
         std::lock_guard<std::mutex> lock(file_map_mutex_);
         bool success = file_map_.find(hydfs_file_name_) != file_map_.end();
-        if (success) {
-            shard_name_ = hydfs_file_name_ + "_" + std::to_string(file_map_[hydfs_file_name_].shards.size());
-            shard_id_ = file_map_[hydfs_file_name_].shards.size();
-            file_map_[hydfs_file_name_].shards.push_back({shard_name_, false});
-        }
         send_server_append_ack(success);
     }
 
@@ -391,18 +398,6 @@ private:
                     std::cerr << "Error routing end message: " << ec.message() << std::endl;
                 }
                 handleCompletion();
-            });
-    }
-
-    void wait_for_ack(tcp::socket route_socket) {
-        auto self(shared_from_this());
-        boost::asio::async_read(route_socket, boost::asio::buffer(buffer_),
-            [this, self](boost::system::error_code ec, std::size_t length) {
-                if (!ec) {
-                    process_message(buffer_.data(), length);
-                } else {
-                    std::cerr << "Error reading ACK: " << ec.message() << std::endl;
-                }
             });
     }
 
