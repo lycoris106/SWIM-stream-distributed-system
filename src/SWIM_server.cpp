@@ -1,15 +1,15 @@
-#include <boost/serialization/string.hpp>
-#include <boost/serialization/serialization.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
-#include <boost/asio/steady_timer.hpp>
-#include <sstream>
-#include <iostream>
-#include <fstream>
-#include <array>
-#include <chrono>
+#include <boost/serialization/string.hpp>
+#include <boost/serialization/serialization.hpp>
 #include <boost/serialization/split_free.hpp>
 #include <boost/serialization/vector.hpp>
+#include <iostream>
+#include <sstream>
+#include <fstream>
+#include <algorithm>
+#include <random>
 #include "SWIM_server.hpp"
 
 using namespace std::chrono_literals;
@@ -435,11 +435,9 @@ void SWIM_server::send_ping() {
 
     member_id = (member_id + 1) % member_list.size();
     if (member_id == 0) {
-        std::srand(unsigned(std::time(0)));
-        #pragma clang diagnostic push
-        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        std::random_shuffle(member_list.begin(), member_list.end());
-        #pragma clang diagnostic pop
+        std::random_device rd;
+        std::mt19937 g(rd());
+        std::shuffle(member_list.begin(), member_list.end(), g);
     }
     if (member_list[member_id].endpoint == local_endpoint) {
         member_id = (member_id + 1) % member_list.size();

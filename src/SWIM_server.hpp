@@ -2,6 +2,7 @@
 #include <deque>
 #include <unordered_set>
 #include <mutex>
+#include <iostream>
 
 #define LISTEN_PORT 4950
 #define PING_ROUNDS 5
@@ -168,6 +169,15 @@ public:
     void registerJoinCallback(std::function<void(const Member&)> callback);
 
     void registerFailureCallback(std::function<void(const Member&)> callback);
+
+    Member get_local_member() {
+        for (auto& member : member_list) {
+            if (member.endpoint == local_endpoint) {
+                return member;
+            }
+        }
+        return Member();
+    }
 
     void process_input(const std::string& input);
 
