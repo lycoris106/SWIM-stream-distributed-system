@@ -39,36 +39,36 @@ protected:
 
 class ClientWriteStartMessage : public DFSMessage {
 public:
+    std::string filename;
+
     ClientWriteStartMessage() { type_ = DFSMessageType::CLIENT_WRITE_START; }
-    ClientWriteStartMessage(const std::string& filename) : filename_(filename) { type_ = DFSMessageType::CLIENT_WRITE_START; }
+    ClientWriteStartMessage(const std::string& filename) : filename(filename) { type_ = DFSMessageType::CLIENT_WRITE_START; }
 
     DFSMessageType getType() const override { return type_; }
 
     template<class Archive>
     void serialize(Archive& ar, const unsigned int version) {
         ar & boost::serialization::base_object<DFSMessage>(*this);
-        ar & filename_;
+        ar & filename;
         (void)version;
     }
-
-    std::string filename_;
 };
 
 class ClientWriteChunkMessage : public DFSMessage {
 public:
+    std::string content;
+
     ClientWriteChunkMessage() { type_ = DFSMessageType::CLIENT_WRITE_CHUNK; }
-    ClientWriteChunkMessage(const std::string& content) : content_(content) { type_ = DFSMessageType::CLIENT_WRITE_CHUNK; }
+    ClientWriteChunkMessage(const std::string& content) : content(content) { type_ = DFSMessageType::CLIENT_WRITE_CHUNK; }
 
     DFSMessageType getType() const override { return type_; }
 
     template<class Archive>
     void serialize(Archive& ar, const unsigned int version) {
         ar & boost::serialization::base_object<DFSMessage>(*this);
-        ar & content_;
+        ar & content;
         (void)version;
     }
-
-    std::string content_;
 };
 
 class ClientWriteEndMessage : public DFSMessage {
@@ -99,36 +99,36 @@ public:
 
 class ServerWriteStartMessage : public DFSMessage {
 public:
+    std::string filename;
+
     ServerWriteStartMessage() { type_ = DFSMessageType::SERVER_WRITE_START; }
-    ServerWriteStartMessage(const std::string& filename) : filename_(filename) { type_ = DFSMessageType::SERVER_WRITE_START; }
+    ServerWriteStartMessage(const std::string& filename) : filename(filename) { type_ = DFSMessageType::SERVER_WRITE_START; }
 
     DFSMessageType getType() const override { return type_; }
 
     template<class Archive>
     void serialize(Archive& ar, const unsigned int version) {
         ar & boost::serialization::base_object<DFSMessage>(*this);
-        ar & filename_;
+        ar & filename;
         (void)version;
     }
-
-    std::string filename_;
 };
 
 class ServerWriteChunkMessage : public DFSMessage {
 public:
+    std::string content;
+
     ServerWriteChunkMessage() { type_ = DFSMessageType::SERVER_WRITE_CHUNK; }
-    ServerWriteChunkMessage(const std::string& content) : content_(content) { type_ = DFSMessageType::SERVER_WRITE_CHUNK; }
+    ServerWriteChunkMessage(const std::string& content) : content(content) { type_ = DFSMessageType::SERVER_WRITE_CHUNK; }
 
     DFSMessageType getType() const override { return type_; }
 
     template<class Archive>
     void serialize(Archive& ar, const unsigned int version) {
         ar & boost::serialization::base_object<DFSMessage>(*this);
-        ar & content_;
+        ar & content;
         (void)version;
     }
-
-    std::string content_;
 };
 
 class ServerWriteEndMessage : public DFSMessage {
@@ -162,6 +162,14 @@ inline std::string serialize_message(const DFSMessage& message) {
     boost::archive::text_oarchive oa(oss);
     oa << message;
     return oss.str();
+}
+
+inline std::shared_ptr<DFSMessage> deserialize_message(const std::string& data) {
+    std::istringstream iss(data);
+    boost::archive::text_iarchive ia(iss);
+    std::shared_ptr<DFSMessage> message;
+    ia >> message;
+    return message;
 }
 
 BOOST_CLASS_EXPORT(ClientWriteStartMessage)

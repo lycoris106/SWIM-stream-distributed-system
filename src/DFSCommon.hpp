@@ -1,12 +1,17 @@
 #ifndef DFS_COMMON_HPP
 #define DFS_COMMON_HPP
 
-#define DFS_PORT 7950
-
 #include <boost/asio.hpp>
 #include <openssl/sha.h>
 #include <iostream>
 #include <fstream>
+#include <vector>
+
+#define DFS_PORT 7950
+
+struct FileInfo {
+    std::vector<std::pair<std::string, bool>> shards;
+};
 
 inline unsigned int SHA1(const std::string& ip_address) {
     // Concatenate IP and port

@@ -6,12 +6,24 @@
 #include "DFSCommon.hpp"
 #include <mutex>
 
+#define REPLICA 3
+#define QUORUM 2
+
 using boost::asio::ip::tcp;
 
 class ClientSession : public std::enable_shared_from_this<ClientSession> {
 public:
-    ClientSession(tcp::socket socket, std::map<unsigned int, Member>& member_map, std::mutex& map_mutex)
-        : socket_(std::move(socket)), member_map_(member_map), map_mutex_(map_mutex), write_count_(0) {
+    ClientSession(tcp::socket socket, 
+    std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
+    std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex) : 
+        socket_(std::move(socket)), 
+        client_endpoint_(socket_.remote_endpoint()),
+        member_map_(member_map), 
+        map_mutex_(map_mutex),
+        file_map_(file_map),
+        file_map_mutex_(file_map_mutex),
+        write_count_(0),  
+        send_count_(0) {
         dispatcher_.registerHandler(DFSMessageType::CLIENT_WRITE_START, [this](const DFSMessage& msg) {
             handleClientWriteStart(static_cast<const ClientWriteStartMessage&>(msg));
         });
@@ -63,11 +75,12 @@ private:
     }
 
     void handleClientWriteStart(const ClientWriteStartMessage& msg) {
-        current_file_path_ = msg.filename_;
+        hydfs_file_name_ = msg.filename;
     }
 
     void handleClientWriteChunk(const ClientWriteChunkMessage& msg) {
-        write_file_chunk(current_file_path_, msg.content_.data(), msg.content_.size());
+        std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
+        write_file_chunk(write_path, msg.content.data(), msg.content.size());
     }
 
     void handleClientWriteEnd(const ClientWriteEndMessage& msg) {
@@ -76,63 +89,69 @@ private:
     }
 
     void handleServerWriteStart(const ServerWriteStartMessage& msg) {
-        current_file_path_ = msg.filename_;
-        // Perform any necessary setup for the file
+        hydfs_file_name_ = msg.filename;
+        std::lock_guard<std::mutex> lock(file_map_mutex_);
+        if (file_map_.find(hydfs_file_name_) == file_map_.end())
+            file_map_[hydfs_file_name_] = FileInfo();
+        shard_name_ = hydfs_file_name_ + "_" + std::to_string(file_map_[hydfs_file_name_].shards.size());
+        shard_id_ = file_map_[hydfs_file_name_].shards.size();
+        file_map_[hydfs_file_name_].shards.push_back({shard_name_, false});
     }
 
     void handleServerWriteChunk(const ServerWriteChunkMessage& msg) {
-        write_file_chunk(current_file_path_, msg.content_.data(), msg.content_.size());
+        write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
     }
 
     void handleServerWriteEnd(const ServerWriteEndMessage& msg) {
         (void)msg;
+        std::lock_guard<std::mutex> lock(file_map_mutex_);
+        file_map_[hydfs_file_name_].shards[shard_id_].second = true;
         send_server_write_ack();
     }
 
     void handleServerWriteAck(const ServerWriteAckMessage& msg) {
         (void)msg;
         std::lock_guard<std::mutex> lock(write_count_mutex_);
-        write_count_++;
-        if (write_count_ == 2) {
+        if (++write_count_ == QUORUM)
             send_client_write_ack();
-        }
     }
 
     void handleCompletion() {
         std::lock_guard<std::mutex> lock(send_count_mutex_);
         if (++send_count_ == 3) {
-            delete_file(current_file_path_);
+            std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
+            delete_file(write_path);
         }
     }
 
     std::vector<Member> get_route_members() {
-        unsigned int sha1_value = SHA1(current_file_path_);
-        std::vector<Member> selected_members;
+        unsigned int sha1_value = SHA1(hydfs_file_name_);
+        std::vector<Member> route_members;
 
         {
             std::lock_guard<std::mutex> lock(map_mutex_);
             auto it = member_map_.upper_bound(sha1_value);
-            int forward_count = 0;
+            int route_count = 0;
 
             // Select members with keys greater than the SHA1 value
-            while (forward_count < 3 && it != member_map_.end()) {
-                selected_members.push_back(it->second);
+            while (route_count < REPLICA && it != member_map_.end()) {
+                route_members.push_back(it->second);
                 ++it;
-                ++forward_count;
+                ++route_count;
             }
 
             // Wrap around to the beginning of the map if needed
-            if (forward_count < 3) {
+            if (route_count < REPLICA) {
                 it = member_map_.begin();
-                while (forward_count < 3 && it != member_map_.end()) {
-                    selected_members.push_back(it->second);
+                while (route_count < REPLICA && it != member_map_.end()) {
+                    route_members.push_back(it->second);
                     ++it;
-                    ++forward_count;
+                    ++route_count;
                 }
             }
         }
 
-        return selected_members;
+        return route_members;
     }
 
     void route_to_servers() {
@@ -140,24 +159,22 @@ private:
 
         auto self(shared_from_this());
         for (const auto& member : route_members) {
-            if (member.endpoint.address().to_string() != socket_.remote_endpoint().address().to_string()) {
-                tcp::socket route_socket(socket_.get_executor());
-                tcp::resolver resolver(socket_.get_executor());
-                auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
-                boost::asio::async_connect(route_socket, endpoints,
-                    [this, self, route_socket = std::move(route_socket)](boost::system::error_code ec, tcp::endpoint) mutable {
-                        if (!ec) {
-                            send_server_write_start(std::move(route_socket));
-                        } else {
-                            std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
-                        }
-                    });
-            }
+            tcp::socket route_socket(socket_.get_executor());
+            tcp::resolver resolver(socket_.get_executor());
+            auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
+            boost::asio::async_connect(route_socket, endpoints,
+                [this, self, route_socket = std::move(route_socket)](boost::system::error_code ec, tcp::endpoint) mutable {
+                    if (!ec) {
+                        send_server_write_start(std::move(route_socket));
+                    } else {
+                        std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
+                    }
+                });
         }
     }
 
     void send_server_write_start(tcp::socket route_socket) {
-        ServerWriteStartMessage start_message(current_file_path_);
+        ServerWriteStartMessage start_message(hydfs_file_name_);
         std::string serialized_start_message = serialize_message(start_message);
         auto self(shared_from_this());
         boost::asio::async_write(route_socket, boost::asio::buffer(serialized_start_message),
@@ -193,10 +210,10 @@ private:
             [this, self, route_socket = std::move(route_socket)](boost::system::error_code ec, std::size_t /*length*/) mutable {
                 if (!ec) {
                     wait_for_ack(std::move(route_socket));
-                    handleCompletion();
                 } else {
                     std::cerr << "Error routing end message: " << ec.message() << std::endl;
                 }
+                handleCompletion();
             });
     }
 
@@ -241,10 +258,15 @@ private:
     }
 
     tcp::socket socket_;
+    tcp::endpoint client_endpoint_;
     std::array<char, 1024> buffer_;
-    std::string current_file_path_;
+    std::string hydfs_file_name_;
     std::map<unsigned int, Member>& member_map_;
     std::mutex& map_mutex_;
+    std::unordered_map<std::string, FileInfo>& file_map_;
+    std::mutex& file_map_mutex_;
+    int shard_id_;
+    std::string shard_name_;
     int write_count_;
     std::mutex write_count_mutex_;
     int send_count_;

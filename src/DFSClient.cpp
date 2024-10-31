@@ -77,8 +77,8 @@ private:
 int main() {
     try {
         boost::asio::io_context io_context;
-        DFSClient client(io_context, "127.0.0.1", 12345);  // Example server IP and port
-        client.send_file("example.txt");  // Example file path
+        DFSClient client(io_context, "localhost", DFS_PORT);
+        client.send_file("example.txt");
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
     }

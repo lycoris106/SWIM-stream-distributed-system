@@ -38,11 +38,13 @@ private:
     std::mutex map_mutex_;
     boost::asio::posix::stream_descriptor input_stream_;
     boost::asio::streambuf input_buffer_;
+    std::unordered_map<std::string, FileInfo> file_map_;
+    std::mutex file_map_mutex_;
 
     void start_accept() {
         acceptor_.async_accept([this](boost::system::error_code ec, tcp::socket socket) {
             if (!ec) {
-                std::make_shared<ClientSession>(std::move(socket), member_map_, map_mutex_)->start();
+                std::make_shared<ClientSession>(std::move(socket), member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
             }
             start_accept();
         });
