@@ -13,8 +13,8 @@ public:
         handlers_[type] = handler;
     }
 
-    void dispatch(const DFSMessage& message) const {
-        auto it = handlers_.find(message.getType());
+    void dispatch(DFSMessage message) const {
+        auto it = handlers_.find(message.type);
         if (it != handlers_.end()) {
             it->second(message);
         } else {

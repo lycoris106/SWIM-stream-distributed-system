@@ -7,7 +7,7 @@
 #include <fstream>
 #include <vector>
 
-#define DFS_PORT 7950
+#define DFS_PORT 6950
 
 struct FileInfo {
     std::vector<std::pair<std::string, bool>> shards;
@@ -38,7 +38,8 @@ inline void write_file_chunk(const std::string& file_path, const char* data, std
     std::ofstream file(file_path, std::ios::binary | std::ios::app);
     if (file) {
         file.write(data, length);
-    } else {
+    } 
+    else {
         std::cerr << "Failed to write to file: " << file_path << std::endl;
     }
 }

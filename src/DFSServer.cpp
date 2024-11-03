@@ -2,12 +2,14 @@
 #include "SWIM_server.hpp"
 #include "DFSCommon.hpp"
 #include "ClientSession.hpp"
+#include "DFSMessage.hpp"
 
 using boost::asio::ip::tcp;
 
 class DFSServer {
 public:
     DFSServer(boost::asio::io_context& io_context, unsigned short port, SWIM_server& swim_server):
+        io_context_(io_context),
         acceptor_(io_context, tcp::endpoint(tcp::v4(), port)), 
         swim_server_(swim_server), 
         input_stream_(io_context, ::dup(STDIN_FILENO)) {
@@ -32,6 +34,7 @@ public:
     }
 
 private:
+    boost::asio::io_context& io_context_;
     tcp::acceptor acceptor_;
     SWIM_server& swim_server_;
     std::map<unsigned int, Member> member_map_;
@@ -42,10 +45,29 @@ private:
     std::mutex file_map_mutex_;
 
     void start_accept() {
-        acceptor_.async_accept([this](boost::system::error_code ec, tcp::socket socket) {
+        std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
+        acceptor_.async_accept(*socket, [this, socket](const boost::system::error_code& ec) {
             if (!ec) {
-                std::make_shared<ClientSession>(std::move(socket), member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
+                std::make_shared<ClientSession>(socket, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
+                // create buffer
+                // std::shared_ptr<boost::asio::streambuf> streambuf = std::make_shared<boost::asio::streambuf>();
+                // boost::asio::async_read(*socket, *streambuf, boost::asio::transfer_at_least(1), [socket, streambuf](const boost::system::error_code& error_code, size_t bytes_transferred) {
+                //     (void)bytes_transferred;
+                //     if (!error_code) {
+                //         std::istream is(streambuf.get());
+                //         std::string request;
+                //         std::getline(is, request);
+                //         std::cout << "Received data: " << request << std::endl;
+                        
+                //         // deserialize the message using deserialize_message(data);
+                //         DFSMessage msg = deserialize_message(request);
+                //         std::cout << "Received data: " << msg.content << std::endl;
+                //     }
+                //     else
+                //         std::cerr << error_code.message() << std::endl;
+                // });
             }
+            std::cout << "Accepting new connection" << std::endl;
             start_accept();
         });
     }

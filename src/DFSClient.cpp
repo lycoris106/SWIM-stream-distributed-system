@@ -23,50 +23,110 @@ public:
             return;
         }
 
-        send_start_message(file_path);
+        send_create_message(file_path);
+        if (!wait_for_create_ack())
+            return;
 
-        std::size_t chunk_size = 1024;
+        std::cout << "Sending start message to server..." << std::endl;
+        //send_start_message(file_path);
+        //sleep(1);
+
+        std::cout << "Sending file data to server..." << std::endl;
+        std::size_t chunk_size = 2;
         while (file) {
             auto buffer = read_file_chunk(file, chunk_size);
             if (!buffer.empty()) {
                 send_chunk_message(buffer.data(), buffer.size());
+                wait_for_chunk_ack();
             }
         }
 
+        std::cout << "Sending end message to server..." << std::endl;
         send_end_message();
-        wait_for_ack();
+        wait_for_write_ack();
     }
 
 private:
     tcp::socket socket_;
 
+    void send_create_message(const std::string& file_path) {
+        DFSMessage message(CLIENT_CREATE, file_path);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
+        std::cout << "File creation request sent to server." << std::endl;
+    }
+
+    bool wait_for_create_ack() {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket_, buffer, '\n');
+        std::cout << "Received acknowledgment from server." << std::endl;
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        std::istringstream iss(data);
+        boost::archive::text_iarchive ia(iss);
+        DFSMessage message;
+        ia >> message;
+        if (message.type == CLIENT_CREATE_ACK) {
+            std::cout << "File creation successful, server acknowledged." << std::endl;
+            return message.success;
+        } 
+        else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            return false;
+        }
+    }
+
     void send_start_message(const std::string& file_path) {
-        ClientWriteStartMessage message(file_path);
+        DFSMessage message(CLIENT_WRITE_START, file_path);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
     }
 
+    void wait_for_chunk_ack() {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket_, buffer, '\n');
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        std::istringstream iss(data);
+        boost::archive::text_iarchive ia(iss);
+        DFSMessage message;
+        ia >> message;
+        if (message.type == CLIENT_WRITE_CHUNK_ACK) {
+            std::cout << "Chunk transmission successful, server acknowledged." << std::endl;
+        } else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+        }
+    }
+
     void send_chunk_message(const char* data, std::size_t length) {
-        ClientWriteChunkMessage message(std::string(data, length));
+        std::cout << "Sending chunk of size: " << length << std::endl;
+        DFSMessage message(CLIENT_WRITE_CHUNK, std::string(data, length));
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
     }
 
     void send_end_message() {
-        ClientWriteEndMessage message;
+        DFSMessage message(CLIENT_WRITE_END, "");
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
     }
 
-    void wait_for_ack() {
-        std::vector<char> buffer(1024);
-        boost::asio::read(socket_, boost::asio::buffer(buffer));
-        std::string data(buffer.data(), buffer.size());
+    void wait_for_write_ack() {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket_, buffer, '\n');
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
         std::istringstream iss(data);
         boost::archive::text_iarchive ia(iss);
-        std::shared_ptr<DFSMessage> message;
+        DFSMessage message;
         ia >> message;
-        if (message->getType() == DFSMessageType::CLIENT_WRITE_ACK) {
+        if (message.type == CLIENT_WRITE_ACK) {
             std::cout << "File transmission successful, server acknowledged." << std::endl;
         } else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
@@ -77,7 +137,7 @@ private:
 int main() {
     try {
         boost::asio::io_context io_context;
-        DFSClient client(io_context, "localhost", DFS_PORT);
+        DFSClient client(io_context, "localhost", 4950);
         client.send_file("example.txt");
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
