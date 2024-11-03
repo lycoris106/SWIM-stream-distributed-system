@@ -24,50 +24,50 @@ public:
         file_map_mutex_(file_map_mutex),
         write_count_(0),  
         send_count_(0) {
-        dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg) {
-            handleClientCreate(msg);
+        dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleClientCreate(msg, socket);
         });
-        dispatcher_.registerHandler(CLIENT_APPEND, [this](const DFSMessage& msg) {
-            handleClientAppend(msg);
+        dispatcher_.registerHandler(CLIENT_APPEND, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleClientAppend(msg, socket);
         });
-        dispatcher_.registerHandler(CLIENT_WRITE_START, [this](const DFSMessage& msg) {
-            handleClientWriteStart(msg);
+        dispatcher_.registerHandler(CLIENT_WRITE_START, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleClientWriteStart(msg, socket);
         });
-        dispatcher_.registerHandler(CLIENT_WRITE_CHUNK, [this](const DFSMessage& msg) {
-            handleClientWriteChunk(msg);
+        dispatcher_.registerHandler(CLIENT_WRITE_CHUNK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleClientWriteChunk(msg, socket);
         });
-        dispatcher_.registerHandler(CLIENT_WRITE_END, [this](const DFSMessage& msg) {
-            handleClientWriteEnd(msg);
+        dispatcher_.registerHandler(CLIENT_WRITE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleClientWriteEnd(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_CREATE, [this](const DFSMessage& msg) {
-            handleServerCreate(msg);
+        dispatcher_.registerHandler(SERVER_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerCreate(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_CREATE_ACK, [this](const DFSMessage& msg) {
-            handleServerCreateAck(msg);
+        dispatcher_.registerHandler(SERVER_CREATE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerCreateAck(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_APPEND, [this](const DFSMessage& msg) {
-            handleServerAppend(msg);
+        dispatcher_.registerHandler(SERVER_APPEND, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerAppend(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_APPEND_ACK, [this](const DFSMessage& msg) {
-            handleServerAppendAck(msg);
+        dispatcher_.registerHandler(SERVER_APPEND_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerAppendAck(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_WRITE_START, [this](const DFSMessage& msg) {
-            handleServerWriteStart(msg);
+        dispatcher_.registerHandler(SERVER_WRITE_START, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerWriteStart(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_WRITE_START_ACK, [this](const DFSMessage& msg) {
-            handleServerWriteStartAck(msg);
+        dispatcher_.registerHandler(SERVER_WRITE_START_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerWriteStartAck(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_WRITE_CHUNK, [this](const DFSMessage& msg) {
-            handleServerWriteChunk(msg);
+        dispatcher_.registerHandler(SERVER_WRITE_CHUNK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerWriteChunk(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_WRITE_CHUNK_ACK, [this](const DFSMessage& msg) {
-            handleServerWriteChunkAck(msg);
+        dispatcher_.registerHandler(SERVER_WRITE_CHUNK_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerWriteChunkAck(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_WRITE_END, [this](const DFSMessage& msg) {
-            handleServerWriteEnd(msg);
+        dispatcher_.registerHandler(SERVER_WRITE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerWriteEnd(msg, socket);
         });
-        dispatcher_.registerHandler(SERVER_WRITE_ACK, [this](const DFSMessage& msg) {
-            handleServerWriteAck(msg);
+        dispatcher_.registerHandler(SERVER_WRITE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+            handleServerWriteAck(msg, socket);
         });
     }
 
@@ -90,6 +90,7 @@ private:
     int send_count_;
     std::mutex send_count_mutex_;
     MessageDispatcher dispatcher_;
+    std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> file_streams_;
 
     void read_message() {
         auto self(shared_from_this());
@@ -110,7 +111,7 @@ private:
                     }
                     
                     DFSMessage msg = deserialize_message(request);
-                    process_message(request.c_str(), request.size());
+                    process_message(request.c_str(), request.size(), socket_);
                 } else {
                     std::cerr << "Error reading from client: " << ec.message() << std::endl;
                 }
@@ -118,7 +119,7 @@ private:
         );
     }
 
-    void process_message(const char* data, std::size_t length) {
+    void process_message(const char* data, std::size_t length, std::shared_ptr<tcp::socket> socket) {
         std::string serialized_data(data, length);
         std::istringstream iss(serialized_data);
         boost::archive::text_iarchive ia(iss);
@@ -126,7 +127,7 @@ private:
         ia >> message;
         std::cout << "Received message of type: " << get_message_type(message.type) << std::endl;
         std::cout << "Received data: " << message.content << std::endl;
-        dispatcher_.dispatch(message);
+        dispatcher_.dispatch(message, socket);
     }
 
     std::vector<Member> get_route_members() {
@@ -159,7 +160,8 @@ private:
         return route_members;
     }
 
-    void handleClientCreate(const DFSMessage& msg) {
+    void handleClientCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         std::cout << "Received create request for file: " << msg.content << std::endl;
         hydfs_file_name_ = msg.content;
         std::vector<Member> route_members = get_route_members();
@@ -179,7 +181,8 @@ private:
             });
     }
 
-    void handleClientAppend(const DFSMessage& msg) {
+    void handleClientAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         hydfs_file_name_ = msg.content;
         std::vector<Member> route_members = get_route_members();
         auto& member = route_members[0];
@@ -197,19 +200,22 @@ private:
             });
     }
 
-    void handleClientWriteStart(const DFSMessage& msg) {
+    void handleClientWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         hydfs_file_name_ = msg.content;
         read_message();
     }
 
-    void handleClientWriteChunk(const DFSMessage& msg) {
+    void handleClientWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
         write_file_chunk(write_path, msg.content.data(), msg.content.size());
         send_client_write_chunk_ack();
     }
 
-    void handleClientWriteEnd(const DFSMessage& msg) {
+    void handleClientWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         (void)msg;
+        (void)socket;
         std::vector<Member> route_members = get_route_members();
 
         auto self(shared_from_this());
@@ -229,7 +235,8 @@ private:
         }
     }
 
-    void handleServerCreate(const DFSMessage& msg) {
+    void handleServerCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         std::cout << "Handle server create" << std::endl;
         hydfs_file_name_ = msg.content;
         std::lock_guard<std::mutex> lock(file_map_mutex_);
@@ -237,31 +244,35 @@ private:
         send_server_create_ack(success);
     }
 
-    void handleServerCreateAck(const DFSMessage& msg) {
+    void handleServerCreateAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         send_client_create_ack(msg.success);
     }
 
-    void handleServerAppend(const DFSMessage& msg) {
+    void handleServerAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         hydfs_file_name_ = msg.content;
         std::lock_guard<std::mutex> lock(file_map_mutex_);
         bool success = file_map_.find(hydfs_file_name_) != file_map_.end();
         send_server_append_ack(success);
     }
 
-    void handleServerAppendAck(const DFSMessage& msg) {
+    void handleServerAppendAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         send_client_append_ack(msg.success);
     }
 
-    void handleServerWriteStart(const DFSMessage& msg) {
+    void handleServerWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         hydfs_file_name_ = msg.content;
         std::lock_guard<std::mutex> lock(file_map_mutex_);
         shard_name_ = hydfs_file_name_ + "_" + std::to_string(file_map_[hydfs_file_name_].shards.size());
         shard_id_ = file_map_[hydfs_file_name_].shards.size();
         file_map_[hydfs_file_name_].shards.push_back({shard_name_, false});
-        read_message();
+        send_server_write_start_ack();
     }
 
-    void handleServerWriteStartAck(const DFSMessage& msg) {
+    void handleServerWriteStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         (void)msg;
         std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
         std::ifstream file(write_path, std::ios::binary);
@@ -269,25 +280,33 @@ private:
             std::cerr << "Failed to open file: " << write_path << std::endl;
             return;
         }
-        //handle_read_file_chunk(route_socket, std::move(file));
+        file_streams_[socket] = std::move(file);
+        handle_read_file_chunk(socket);
     }
 
-
-    void handleServerWriteChunk(const DFSMessage& msg) {
+    void handleServerWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)socket;
         write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
-        read_message();
+        send_server_write_chunk_ack();
     }
 
-    void handleServerWriteEnd(const DFSMessage& msg) {
+    void handleServerWriteChunkAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         (void)msg;
+        handle_read_file_chunk(socket);
+    }
+
+    void handleServerWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        (void)msg;
+        (void)socket;
         std::lock_guard<std::mutex> lock(file_map_mutex_);
         file_map_[hydfs_file_name_].shards[shard_id_].second = true;
         send_server_write_ack();
     }
 
-    void handleServerWriteAck(const DFSMessage& msg) {
+    void handleServerWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         std::cout << "Handle server write ack" << std::endl;
         (void)msg;
+        (void)socket;
         std::lock_guard<std::mutex> lock(write_count_mutex_);
         if (++write_count_ == QUORUM)
             send_client_write_ack();
@@ -295,7 +314,7 @@ private:
 
     void handleCompletion() {
         std::lock_guard<std::mutex> lock(send_count_mutex_);
-        if (++send_count_ == 3) {
+        if (++send_count_ == REPLICA) {
             std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
             delete_file(write_path);
         }
@@ -314,7 +333,7 @@ private:
                     DFSMessage msg = deserialize_message(request);
                     std::cout << "Received ACK: " << get_message_type(msg.type) << std::endl;
                     
-                    process_message(request.c_str(), request.size());
+                    process_message(request.c_str(), request.size(), route_socket);
                 } else {
                     std::cerr << "Error reading from client: " << ec.message() << std::endl;
                 }
@@ -435,16 +454,10 @@ private:
         DFSMessage start_message(SERVER_WRITE_START, hydfs_file_name_);
         std::string serialized_start_message = serialize_message(start_message);
         auto self(shared_from_this());
-        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_start_message),
+        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_start_message, serialized_start_message.size()),
             [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
                 if (!ec) {
-                    std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
-                    std::ifstream file(write_path, std::ios::binary);
-                    if (!file) {
-                        std::cerr << "Failed to open file: " << write_path << std::endl;
-                        return;
-                    }
-                    handle_read_file_chunk(route_socket, std::move(file));
+                    wait_for_ack(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing start message: " << ec.message() << std::endl;
@@ -452,27 +465,58 @@ private:
             });
     }
 
-    void handle_read_file_chunk(std::shared_ptr<tcp::socket> route_socket, std::ifstream file) {
-        std::vector<char> buffer = read_file_chunk(file, 1024);
+    void send_server_write_start_ack() {
+        DFSMessage ack_message(SERVER_WRITE_START_ACK, "");
+        std::string serialized_ack_message = serialize_message(ack_message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
+            [this, self](boost::system::error_code ec, std::size_t /*length*/) {
+                if (!ec) {
+                    read_message();
+                } 
+                else {
+                    std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void handle_read_file_chunk(std::shared_ptr<tcp::socket> route_socket) {
+        std::ifstream& file = file_streams_[route_socket];
+        std::vector<char> buffer = read_file_chunk(file, 2);
         if (!buffer.empty()) {
-            send_server_write_chunk(route_socket, std::move(file), buffer);
+            send_server_write_chunk(route_socket, buffer);
         } 
         else {
             send_server_write_end(route_socket);
         }
     }
 
-    void send_server_write_chunk(std::shared_ptr<tcp::socket> route_socket, std::ifstream file, std::vector<char> buffer) {
+    void send_server_write_chunk(std::shared_ptr<tcp::socket> route_socket, std::vector<char> buffer) {
         DFSMessage chunk_message(SERVER_WRITE_CHUNK, std::string(buffer.data(), buffer.size()));
         std::string serialized_chunk_message = serialize_message(chunk_message);
         auto self(shared_from_this());
-        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_chunk_message),
-            [this, self, route_socket, file = std::move(file)](boost::system::error_code ec, std::size_t /*length*/) mutable {
+        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_chunk_message, serialized_chunk_message.size()),
+            [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
                 if (!ec) {
-                    handle_read_file_chunk(route_socket, std::move(file));
+                    wait_for_ack(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing chunk message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_server_write_chunk_ack() {
+        DFSMessage ack_message(SERVER_WRITE_CHUNK_ACK, "");
+        std::string serialized_ack_message = serialize_message(ack_message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
+            [this, self](boost::system::error_code ec, std::size_t /*length*/) {
+                if (!ec) {
+                    read_message();
+                } 
+                else {
+                    std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
                 }
             });
     }
@@ -481,7 +525,7 @@ private:
         DFSMessage end_message(SERVER_WRITE_END, "");
         std::string serialized_end_message = serialize_message(end_message);
         auto self(shared_from_this());
-        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_end_message),
+        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_end_message, serialized_end_message.size()),
             [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
                 if (!ec) {
                     wait_for_ack(route_socket);

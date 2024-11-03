@@ -5,18 +5,20 @@
 #include <unordered_map>
 #include "DFSMessage.hpp"
 
+using boost::asio::ip::tcp;
+
 class MessageDispatcher {
 public:
-    using Handler = std::function<void(const DFSMessage&)>;
+    using Handler = std::function<void(const DFSMessage&, std::shared_ptr<tcp::socket> socket)>;
 
     void registerHandler(DFSMessageType type, Handler handler) {
         handlers_[type] = handler;
     }
 
-    void dispatch(DFSMessage message) const {
+    void dispatch(DFSMessage message, std::shared_ptr<tcp::socket> socket) const {
         auto it = handlers_.find(message.type);
         if (it != handlers_.end()) {
-            it->second(message);
+            it->second(message, socket);
         } else {
             std::cerr << "No handler registered for message type" << std::endl;
         }

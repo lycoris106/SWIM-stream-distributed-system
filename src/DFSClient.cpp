@@ -5,6 +5,9 @@
 #include "DFSCommon.hpp"
 #include "DFSMessage.hpp"
 
+#define COORDINATOR_IP "localhost"
+#define COORDINATOR_PORT 4950
+
 using boost::asio::ip::tcp;
 
 class DFSClient {
@@ -137,7 +140,7 @@ private:
 int main() {
     try {
         boost::asio::io_context io_context;
-        DFSClient client(io_context, "localhost", 4950);
+        DFSClient client(io_context, COORDINATOR_IP, COORDINATOR_PORT);
         client.send_file("example.txt");
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
