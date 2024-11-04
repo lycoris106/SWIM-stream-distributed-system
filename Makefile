@@ -30,7 +30,7 @@ SWIM_server_test: obj/SWIM_server_test.o
 DFSClient: obj/DFSClient.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
-DFSServer: obj/DFSServer.o obj/SWIM_server.o
+DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 clean:
@@ -43,6 +43,7 @@ obj/client.o: src/client.cpp src/util_function.h
 obj/server.o: src/server.cpp src/util_function.h
 obj/util_function.o: src/util_function.cpp src/util_function.h
 obj/SWIM_server.o: src/SWIM_server.cpp src/SWIM_server.hpp
+obj/ClientSession.o: src/ClientSession.cpp src/ClientSession.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSClient.o: src/DFSClient.cpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSServer.o: src/DFSServer.cpp src/SWIM_server.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp src/ClientSession.hpp
 
