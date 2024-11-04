@@ -437,13 +437,15 @@ private:
             latest_file_path_ = read_file_paths_[socket];
         }
         if (++read_count_ == QUORUM) {
+            latest_file_stream_.open(latest_file_path_, std::ios::binary);
+            handle_read_file_chunk_client();
+        }
+        else if (read_count_ == REPLICA) {
             for (const auto& [key, value] : read_file_paths_) {
                 if (value != latest_file_path_) {
                     delete_file(value);
                 }
             }
-            latest_file_stream_.open(latest_file_path_, std::ios::binary);
-            handle_read_file_chunk_client();
         }
     }
     // %%% Read %%%
