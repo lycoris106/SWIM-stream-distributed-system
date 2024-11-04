@@ -7,7 +7,7 @@
 #include <fstream>
 #include <vector>
 
-#define DFS_PORT 6950
+#define DFS_PORT 4950
 #define CHUNK_SIZE 2
 //#define CHUNK_SIZE 32 * 1024
 

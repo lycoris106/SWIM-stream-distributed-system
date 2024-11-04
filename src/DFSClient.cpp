@@ -80,6 +80,32 @@ public:
         wait_for_write_ack();
     }
 
+    void read_file(const std::string& HyDFSfilename, const std::string& localfilename) {
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        boost::asio::connect(socket_, endpoints);
+
+        send_read_message(HyDFSfilename);
+        if (!wait_for_read_ack())
+            return;
+
+        std::ofstream file(localfilename, std::ios::binary);
+        if (!file) {
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
+            return;
+        }
+
+        std::cout << "Receiving file data from server..." << std::endl;
+        while (true) {
+            auto buffer = receive_chunk_message();
+            if (buffer.empty()) {
+                break;
+            }
+            process_chunk(buffer, file);
+            send_read_chunk_ack();
+        }
+    }
+
 private:
     boost::asio::io_context& io_context_;
     tcp::socket socket_;
@@ -109,10 +135,7 @@ private:
         std::string data;
         std::getline(is, data);
 
-        std::istringstream iss(data);
-        boost::archive::text_iarchive ia(iss);
-        DFSMessage message;
-        ia >> message;
+        DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_CREATE_ACK) {
             std::cout << "File creation successful, server acknowledged." << std::endl;
             return message.success;
@@ -131,10 +154,7 @@ private:
         std::string data;
         std::getline(is, data);
 
-        std::istringstream iss(data);
-        boost::archive::text_iarchive ia(iss);
-        DFSMessage message;
-        ia >> message;
+        DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_APPEND_ACK) {
             std::cout << "File append successful, server acknowledged." << std::endl;
             return message.success;
@@ -145,12 +165,6 @@ private:
         }
     }
 
-    void send_start_message(const std::string& file_path) {
-        DFSMessage message(CLIENT_WRITE_START, file_path);
-        std::string serialized_message = serialize_message(message);
-        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
-    }
-
     void wait_for_chunk_ack() {
         boost::asio::streambuf buffer;
         boost::asio::read_until(socket_, buffer, '\n');
@@ -158,10 +172,7 @@ private:
         std::string data;
         std::getline(is, data);
 
-        std::istringstream iss(data);
-        boost::archive::text_iarchive ia(iss);
-        DFSMessage message;
-        ia >> message;
+        DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_WRITE_CHUNK_ACK) {
             std::cout << "Chunk transmission successful, server acknowledged." << std::endl;
         } else {
@@ -189,15 +200,73 @@ private:
         std::string data;
         std::getline(is, data);
 
-        std::istringstream iss(data);
-        boost::archive::text_iarchive ia(iss);
-        DFSMessage message;
-        ia >> message;
+        DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_WRITE_ACK) {
             std::cout << "File transmission successful, server acknowledged." << std::endl;
         } else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
         }
+    }
+
+    void send_read_message(const std::string& file_path) {
+        DFSMessage message(CLIENT_READ, file_path);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
+        std::cout << "File read request sent to server." << std::endl;
+    }
+
+    bool wait_for_read_ack() {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket_, buffer, '\n');
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        DFSMessage message = deserialize_message(data);
+        if (message.type == CLIENT_READ_ACK) {
+            std::cout << "File read successful, server acknowledged." << std::endl;
+            return message.success;
+        } else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            return false;
+        }
+    }
+
+    std::vector<char> receive_chunk_message() {
+        // Read the prefix length
+        uint32_t length;
+        boost::asio::read(socket_, boost::asio::buffer(&length, sizeof(length)));
+
+        boost::asio::streambuf buffer;
+        boost::asio::read(socket_, buffer, boost::asio::transfer_exactly(ntohl(length)));
+        std::istream is(&buffer);
+        std::string data(length, '\0');
+        is.read(&data[0], length);
+
+        DFSMessage message = deserialize_message(data);
+        if (message.type == CLIENT_READ_CHUNK) {
+            std::cout << "Received chunk of size: " << message.content.size() << std::endl;
+            return std::vector<char>(message.content.begin(), message.content.end());
+        }
+        else if (message.type == CLIENT_READ_END) {
+            std::cout << "Received end message from server." << std::endl;
+            return {};
+        }
+        else {
+            std::cerr << "Failed to receive chunk from server." << std::endl;
+            return {};
+        }
+    }
+
+    void process_chunk(const std::vector<char>& buffer, std::ofstream& file) {
+        file.write(buffer.data(), buffer.size());
+        std::cout << "Processed chunk of size: " << buffer.size() << std::endl;
+    }
+
+    void send_read_chunk_ack() {
+        DFSMessage message(CLIENT_READ_CHUNK_ACK, "");
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
     }
 
     void read_input() {
@@ -227,7 +296,7 @@ private:
                     std::cerr << "Invalid arguments for get command. Usage: get <HyDFSfilename> <localfilename>" << std::endl;
                     continue;
                 }
-                //handleGet(HyDFSfilename, localfilename);
+                read_file(HyDFSfilename, localfilename);
             } 
             else if (cmd == "append") {
                 std::string localfilename, HyDFSfilename;

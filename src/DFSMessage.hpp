@@ -16,7 +16,6 @@ enum DFSMessageType {
     CLIENT_CREATE_ACK,
     CLIENT_APPEND,
     CLIENT_APPEND_ACK,
-    CLIENT_WRITE_START,
     CLIENT_WRITE_CHUNK,
     CLIENT_WRITE_CHUNK_ACK,
     CLIENT_WRITE_END,
@@ -31,6 +30,17 @@ enum DFSMessageType {
     SERVER_WRITE_CHUNK_ACK,
     SERVER_WRITE_END,
     SERVER_WRITE_ACK,
+    CLIENT_READ,
+    CLIENT_READ_ACK,
+    CLIENT_READ_CHUNK,
+    CLIENT_READ_CHUNK_ACK,
+    CLIENT_READ_END,
+    SERVER_READ,
+    SERVER_READ_ACK,
+    SERVER_READ_START,
+    SERVER_READ_CHUNK,
+    SERVER_READ_CHUNK_ACK,
+    SERVER_READ_END,
 };
 
 inline std::string get_message_type(DFSMessageType type) {
@@ -39,7 +49,6 @@ inline std::string get_message_type(DFSMessageType type) {
         case CLIENT_CREATE_ACK: return "CLIENT_CREATE_ACK";
         case CLIENT_APPEND: return "CLIENT_APPEND";
         case CLIENT_APPEND_ACK: return "CLIENT_APPEND_ACK";
-        case CLIENT_WRITE_START: return "CLIENT_WRITE_START";
         case CLIENT_WRITE_CHUNK: return "CLIENT_WRITE_CHUNK";
         case CLIENT_WRITE_CHUNK_ACK: return "CLIENT_WRITE_CHUNK_ACK";
         case CLIENT_WRITE_END: return "CLIENT_WRITE_END";
@@ -54,6 +63,17 @@ inline std::string get_message_type(DFSMessageType type) {
         case SERVER_WRITE_CHUNK_ACK: return "SERVER_WRITE_CHUNK_ACK";
         case SERVER_WRITE_END: return "SERVER_WRITE_END";
         case SERVER_WRITE_ACK: return "SERVER_WRITE_ACK";
+        case CLIENT_READ: return "CLIENT_READ";
+        case CLIENT_READ_ACK: return "CLIENT_READ_ACK";
+        case CLIENT_READ_CHUNK: return "CLIENT_READ_CHUNK";
+        case CLIENT_READ_CHUNK_ACK: return "CLIENT_READ_CHUNK_ACK";
+        case CLIENT_READ_END: return "CLIENT_READ_END";
+        case SERVER_READ: return "SERVER_READ";
+        case SERVER_READ_ACK: return "SERVER_READ_ACK";
+        case SERVER_READ_START: return "SERVER_READ_START";
+        case SERVER_READ_CHUNK: return "SERVER_READ_CHUNK";
+        case SERVER_READ_CHUNK_ACK: return "SERVER_READ_CHUNK_ACK";
+        case SERVER_READ_END: return "SERVER_READ_END";
         default: return "UNKNOWN";
     }
 }

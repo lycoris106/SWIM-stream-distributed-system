@@ -6,8 +6,8 @@
 #include "DFSCommon.hpp"
 #include <mutex>
 
-#define REPLICA 1
-#define QUORUM 1
+#define REPLICA 3
+#define QUORUM 2
 
 using boost::asio::ip::tcp;
 
@@ -23,15 +23,15 @@ public:
         file_map_(file_map),
         file_map_mutex_(file_map_mutex),
         write_count_(0),  
-        send_count_(0) {
+        send_count_(0), 
+        curret_read_shard_(0),
+        read_count_(0), 
+        read_version_(0) {
         dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
             handleClientCreate(msg, socket);
         });
         dispatcher_.registerHandler(CLIENT_APPEND, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
             handleClientAppend(msg, socket);
-        });
-        dispatcher_.registerHandler(CLIENT_WRITE_START, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-            handleClientWriteStart(msg, socket);
         });
         dispatcher_.registerHandler(CLIENT_WRITE_CHUNK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
             handleClientWriteChunk(msg, socket);
@@ -69,6 +69,30 @@ public:
         dispatcher_.registerHandler(SERVER_WRITE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
             handleServerWriteAck(msg, socket);
         });
+        dispatcher_.registerHandler(CLIENT_READ, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleClientRead(msg, socket);
+        });
+        dispatcher_.registerHandler(CLIENT_READ_CHUNK_ACK, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleClientReadChunkAck(msg, socket);
+        });
+        dispatcher_.registerHandler(SERVER_READ, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleServerRead(msg, socket);
+        });
+        dispatcher_.registerHandler(SERVER_READ_ACK, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleServerReadAck(msg, socket);
+        });
+        dispatcher_.registerHandler(SERVER_READ_START, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleServerReadStart(msg, socket);
+        });
+        dispatcher_.registerHandler(SERVER_READ_CHUNK, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleServerReadChunk(msg, socket);
+        });
+        dispatcher_.registerHandler(SERVER_READ_CHUNK_ACK, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleServerReadChunkAck(msg, socket);
+        });
+        dispatcher_.registerHandler(SERVER_READ_END, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+            handleServerReadEnd(msg, socket);
+        });
     }
 
     void start() {
@@ -90,7 +114,15 @@ private:
     int send_count_;
     std::mutex send_count_mutex_;
     MessageDispatcher dispatcher_;
-    std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> file_streams_;
+    std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> write_file_streams_;
+    std::unordered_map<std::shared_ptr<tcp::socket>, std::string> read_file_paths_;
+    int curret_read_shard_;
+    std::ifstream read_file_stream_;
+    int read_count_;
+    int read_version_;
+    std::string latest_file_path_;
+    std::mutex read_count_mutex_;
+    std::ifstream latest_file_stream_;
 
     void read_message() {
         auto self(shared_from_this());
@@ -110,7 +142,6 @@ private:
                         return;
                     }
                     
-                    DFSMessage msg = deserialize_message(request);
                     process_message(request.c_str(), request.size(), socket_);
                 } else {
                     std::cerr << "Error reading from client: " << ec.message() << std::endl;
@@ -160,6 +191,7 @@ private:
         return route_members;
     }
 
+    // %%% Write %%%
     void handleClientCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         (void)socket;
         std::cout << "Received create request for file: " << msg.content << std::endl;
@@ -199,12 +231,6 @@ private:
                     std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
                 }
             });
-    }
-
-    void handleClientWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-        (void)socket;
-        hydfs_file_name_ = msg.content;
-        read_message();
     }
 
     void handleClientWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
@@ -281,8 +307,8 @@ private:
             std::cerr << "Failed to open file: " << write_path << std::endl;
             return;
         }
-        file_streams_[socket] = std::move(file);
-        handle_read_file_chunk(socket);
+        write_file_streams_[socket] = std::move(file);
+        handle_read_file_chunk_write(socket);
     }
 
     void handleServerWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
@@ -293,7 +319,7 @@ private:
 
     void handleServerWriteChunkAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         (void)msg;
-        handle_read_file_chunk(socket);
+        handle_read_file_chunk_write(socket);
     }
 
     void handleServerWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
@@ -311,19 +337,134 @@ private:
         if (++write_count_ == QUORUM)
             send_client_write_ack();
     }
+    // %%% Write %%%
 
-    void wait_for_ack(std::shared_ptr<tcp::socket> route_socket) {
+    // %%% Read %%%
+    void handleClientRead(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)socket;
+        hydfs_file_name_ = msg.content;
+        std::vector<Member> route_members = get_route_members();
+        auto& member = route_members[0];
+        auto self(shared_from_this());
+        std::shared_ptr<boost::asio::ip::tcp::socket> route_socket = std::make_shared<boost::asio::ip::tcp::socket>(socket_->get_executor());
+        tcp::resolver resolver(socket_->get_executor());
+        auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
+        boost::asio::async_connect(*route_socket, endpoints,
+            [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
+                if (!ec) {
+                    send_server_read(route_socket);
+                } 
+                else {
+                    std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void handleClientReadChunkAck(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)msg;
+        (void)socket;
+        handle_read_file_chunk_client();
+    }
+
+    void handleServerRead(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)socket;
+        hydfs_file_name_ = msg.content;
+        std::lock_guard<std::mutex> lock(file_map_mutex_);
+        bool success = file_map_.find(hydfs_file_name_) != file_map_.end();
+        send_server_read_ack(success);
+    }
+
+    void handleServerReadAck(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)socket;
+        send_client_read_ack(msg.success);
+        if (!msg.success)   return;
+
+        auto self(shared_from_this());
+        std::vector<Member> route_members = get_route_members();
+        for (const auto& member : route_members) {
+            std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
+            tcp::resolver resolver(socket_->get_executor());
+            auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
+            read_file_paths_[route_socket] = hydfs_file_name_ + "_" + member.endpoint.address().to_string();
+            boost::asio::async_connect(*route_socket, endpoints,
+                [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
+                    if (!ec) {
+                        send_server_read_start(route_socket);
+                    } 
+                    else {
+                        std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
+                    }
+                });
+        }
+    }
+
+    void handleServerReadStart(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)socket;
+        hydfs_file_name_ = msg.content;
+        curret_read_shard_ = 0;
+        // open corresponding shard file
+        std::string shard_path = hydfs_file_name_ + "_" + std::to_string(curret_read_shard_);
+        // check shared status
+        std::lock_guard<std::mutex> lock(file_map_mutex_);
+        bool complete = file_map_[hydfs_file_name_].shards[curret_read_shard_].second;
+        if (complete) {
+            // open shard file
+            read_file_stream_.open(shard_path, std::ios::binary);
+            handle_read_file_chunk_read();
+        } else {
+            send_server_read_end();
+        }
+    }
+
+    void handleServerReadChunk(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        std::string write_path = read_file_paths_[socket];
+        write_file_chunk(write_path, msg.content.data(), msg.content.size());
+        send_server_read_chunk_ack(socket);
+    }
+
+    void handleServerReadChunkAck(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)msg;
+        (void)socket;
+        handle_read_file_chunk_read();
+    }
+
+    void handleServerReadEnd(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+        (void)socket;
+        std::lock_guard<std::mutex> lock(read_count_mutex_);
+        int return_version = std::stoi(msg.content);
+        if (return_version > read_version_) {
+            read_version_ = return_version;
+            latest_file_path_ = read_file_paths_[socket];
+        }
+        if (++read_count_ == QUORUM) {
+            for (const auto& [key, value] : read_file_paths_) {
+                if (value != latest_file_path_) {
+                    delete_file(value);
+                }
+            }
+            latest_file_stream_.open(latest_file_path_, std::ios::binary);
+            handle_read_file_chunk_client();
+        }
+    }
+    // %%% Read %%%
+
+    void wait_for_server(std::shared_ptr<tcp::socket> route_socket) {
         auto self(shared_from_this());
         std::shared_ptr<boost::asio::streambuf> streambuf = std::make_shared<boost::asio::streambuf>();
         boost::asio::async_read(*route_socket, *streambuf, boost::asio::transfer_at_least(1), 
-            [this, self, streambuf, route_socket](const boost::system::error_code& ec, std::size_t /*bytes_transferred*/) {
+            [this, self, streambuf, route_socket](const boost::system::error_code& ec, std::size_t bytes_transferred) {
                 if (!ec) {
                     std::istream is(streambuf.get());
-                    std::string request;
-                    std::getline(is, request);
-                    
-                    DFSMessage msg = deserialize_message(request);
-                    std::cout << "Received ACK: " << get_message_type(msg.type) << std::endl;
+                    if (!is) {
+                        std::cerr << "Error: input stream is not in a good state." << std::endl;
+                        return;
+                    }
+                    std::string request(bytes_transferred, '\0');
+                    is.read(&request[0], bytes_transferred);
+                    if (is.fail()) {
+                        std::cerr << "Error: failed to read from input stream." << std::endl;
+                        return;
+                    }
                     
                     process_message(request.c_str(), request.size(), route_socket);
                 } else {
@@ -333,6 +474,7 @@ private:
         );
     }
 
+    // %%% Write %%%
     void send_server_create(std::shared_ptr<tcp::socket> route_socket) {
         DFSMessage create_message(SERVER_CREATE, hydfs_file_name_);
         std::string serialized_create_message = serialize_message(create_message);
@@ -341,7 +483,7 @@ private:
             [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     std::cout << "Start waiting for ack" << std::endl;
-                    wait_for_ack(route_socket);
+                    wait_for_server(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing create message: " << ec.message() << std::endl;
@@ -383,7 +525,7 @@ private:
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_append_message),
             [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
-                    wait_for_ack(route_socket);
+                    wait_for_server(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing append message: " << ec.message() << std::endl;
@@ -441,7 +583,7 @@ private:
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_start_message, serialized_start_message.size()),
             [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
-                    wait_for_ack(route_socket);
+                    wait_for_server(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing start message: " << ec.message() << std::endl;
@@ -464,8 +606,8 @@ private:
             });
     }
 
-    void handle_read_file_chunk(std::shared_ptr<tcp::socket> route_socket) {
-        std::ifstream& file = file_streams_[route_socket];
+    void handle_read_file_chunk_write(std::shared_ptr<tcp::socket> route_socket) {
+        std::ifstream& file = write_file_streams_[route_socket];
         std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
         if (!buffer.empty()) {
             send_server_write_chunk(route_socket, buffer);
@@ -482,7 +624,7 @@ private:
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_chunk_message, serialized_chunk_message.size()),
             [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
-                    wait_for_ack(route_socket);
+                    wait_for_server(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing chunk message: " << ec.message() << std::endl;
@@ -512,7 +654,7 @@ private:
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_end_message, serialized_end_message.size()),
             [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) mutable {
                 if (!ec) {
-                    wait_for_ack(route_socket);
+                    wait_for_server(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing end message: " << ec.message() << std::endl;
@@ -552,6 +694,191 @@ private:
                     std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
             });
     }
+    // %%% Write %%%
+
+    // %%% Read %%%
+    void send_server_read(std::shared_ptr<boost::asio::ip::tcp::socket> route_socket) {
+        DFSMessage message(SERVER_READ, hydfs_file_name_);
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_message),
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    wait_for_server(route_socket);
+                } 
+                else {
+                    std::cerr << "Error sending read message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_server_read_ack(bool success) {
+        std::cout << "Sending read acknowledgment to server..." << success << std::endl;
+        DFSMessage message(SERVER_READ_ACK, "", success);
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec) {
+                    std::cerr << "Error sending read acknowledgment: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_client_read_ack(bool success) {
+        DFSMessage message(CLIENT_READ_ACK, "", success);
+        std::string serialized_message = serialize_message(message);
+        serialized_message += '\n';
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec) {
+                    std::cerr << "Error sending read acknowledgment: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_server_read_start(std::shared_ptr<boost::asio::ip::tcp::socket> route_socket) {
+        DFSMessage message(SERVER_READ_START, hydfs_file_name_);
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_message),
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    wait_for_server(route_socket);
+                } 
+                else {
+                    std::cerr << "Error sending read start message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void handle_read_file_chunk_read() {
+        std::vector<char> buffer = read_file_chunk(read_file_stream_, CHUNK_SIZE);
+        if (!buffer.empty()) {
+            send_server_read_chunk(buffer);
+        } 
+        else {
+            // get next shard
+            ++curret_read_shard_;
+            std::string shard_path = hydfs_file_name_ + "_" + std::to_string(curret_read_shard_);
+            std::lock_guard<std::mutex> lock(file_map_mutex_);
+            bool complete = file_map_[hydfs_file_name_].shards[curret_read_shard_].second;
+            if (complete) {
+                std::cout << "Open next shard: " << shard_path << std::endl;
+                read_file_stream_.close();
+                read_file_stream_.open(shard_path, std::ios::binary);
+                handle_read_file_chunk_read();
+            } else {
+                send_server_read_end();
+            }
+        }
+    }
+
+    void send_server_read_chunk(std::vector<char> buffer) {
+        DFSMessage message(SERVER_READ_CHUNK, std::string(buffer.data(), buffer.size()));
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
+            [this, self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    read_message();
+                }
+                else {
+                    std::cerr << "Error sending read chunk message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_server_read_chunk_ack(std::shared_ptr<boost::asio::ip::tcp::socket> route_socket) {
+        DFSMessage message(SERVER_READ_CHUNK_ACK, "");
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_message),
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    wait_for_server(route_socket);
+                }
+                else {
+                    std::cerr << "Error sending read chunk ack message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_server_read_end() {
+        DFSMessage message(SERVER_READ_END, std::to_string(curret_read_shard_));
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec) {
+                    std::cerr << "Error sending read end message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void handle_read_file_chunk_client() {
+        std::vector<char> buffer = read_file_chunk(latest_file_stream_, CHUNK_SIZE);
+        send_client_read_length(socket_, buffer);
+        if (buffer.empty())
+            delete_file(latest_file_path_);
+    }
+
+    // prefix length
+    void send_client_read_length(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer) {
+        DFSMessage message;
+        if (!buffer.empty()) {
+            message = DFSMessage(CLIENT_READ_CHUNK, std::string(buffer.data(), buffer.size()));
+        } 
+        else {
+            message = DFSMessage(CLIENT_READ_END, "");
+        }
+        std::string serialized_message = serialize_message(message);
+        uint32_t length = htonl(serialized_message.size());
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket, boost::asio::buffer(&length, sizeof(length)),
+            [this, self, socket, buffer](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    if (!buffer.empty()) {
+                        send_client_read_chunk(socket, buffer);
+                    } 
+                    else {
+                        send_client_read_end(socket);
+                    }
+                }
+                else {
+                    std::cerr << "Error sending read length message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_client_read_chunk(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer) {
+        DFSMessage message(CLIENT_READ_CHUNK, std::string(buffer.data(), buffer.size()));
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
+            [this, self, socket](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    read_message();
+                }
+                else {
+                    std::cerr << "Error sending read chunk message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void send_client_read_end(std::shared_ptr<tcp::socket> socket) {
+        DFSMessage message(CLIENT_READ_END, "");
+        std::string serialized_message = serialize_message(message);
+        auto self(shared_from_this());
+        boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec) {
+                    std::cerr << "Error sending read end message: " << ec.message() << std::endl;
+                }
+            });
+    }
+    // %%% Read %%%
 };
 
 #endif // CLIENT_SESSION_HPP
