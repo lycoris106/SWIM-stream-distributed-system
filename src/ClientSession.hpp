@@ -96,15 +96,15 @@ private:
         auto self(shared_from_this());
         std::shared_ptr<boost::asio::streambuf> streambuf = std::make_shared<boost::asio::streambuf>();
         boost::asio::async_read(*socket_, *streambuf, boost::asio::transfer_at_least(1), 
-            [this, self, streambuf](const boost::system::error_code& ec, std::size_t /*bytes_transferred*/) {
+            [this, self, streambuf](const boost::system::error_code& ec, std::size_t bytes_transferred) {
                 if (!ec) {
                     std::istream is(streambuf.get());
                     if (!is) {
                         std::cerr << "Error: input stream is not in a good state." << std::endl;
                         return;
                     }
-                    std::string request;
-                    std::getline(is, request);
+                    std::string request(bytes_transferred, '\0');
+                    is.read(&request[0], bytes_transferred);
                     if (is.fail()) {
                         std::cerr << "Error: failed to read from input stream." << std::endl;
                         return;
@@ -186,11 +186,12 @@ private:
         hydfs_file_name_ = msg.content;
         std::vector<Member> route_members = get_route_members();
         auto& member = route_members[0];
+        auto self(shared_from_this());
         std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
         tcp::resolver resolver(socket_->get_executor());
         auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
         boost::asio::async_connect(*route_socket, endpoints,
-            [this, route_socket](boost::system::error_code ec, tcp::endpoint) mutable {
+            [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
                 if (!ec) {
                     send_server_append(route_socket);
                 } 
@@ -224,7 +225,7 @@ private:
             tcp::resolver resolver(socket_->get_executor());
             auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
             boost::asio::async_connect(*route_socket, endpoints,
-                [this, self, route_socket](boost::system::error_code ec, tcp::endpoint) mutable {
+                [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
                     if (!ec) {
                         send_server_write_start(route_socket);
                     } 
@@ -304,20 +305,11 @@ private:
     }
 
     void handleServerWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-        std::cout << "Handle server write ack" << std::endl;
         (void)msg;
         (void)socket;
         std::lock_guard<std::mutex> lock(write_count_mutex_);
         if (++write_count_ == QUORUM)
             send_client_write_ack();
-    }
-
-    void handleCompletion() {
-        std::lock_guard<std::mutex> lock(send_count_mutex_);
-        if (++send_count_ == REPLICA) {
-            std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
-            delete_file(write_path);
-        }
     }
 
     void wait_for_ack(std::shared_ptr<tcp::socket> route_socket) {
@@ -346,7 +338,7 @@ private:
         std::string serialized_create_message = serialize_message(create_message);
         auto self(shared_from_this());
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_create_message),
-            [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     std::cout << "Start waiting for ack" << std::endl;
                     wait_for_ack(route_socket);
@@ -362,13 +354,9 @@ private:
         std::string serialized_message = serialize_message(ack_message);
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
-            [self](boost::system::error_code ec, std::size_t /*length*/) {
-                if (!ec) {
-                    std::cout << "Server create ack sent, then close socket" << std::endl;
-                } 
-                else {
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec)
                     std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
-                }
             });
     }
 
@@ -378,9 +366,8 @@ private:
         serialized_message += '\n';
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
-            [this, self, success](boost::system::error_code ec, std::size_t /*length*/) {
+            [this, self, success](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
-                    std::cout << "Client create ack sent, then close socket" << std::endl;
                     if (success) read_message();
                 } 
                 else {
@@ -394,7 +381,7 @@ private:
         std::string serialized_append_message = serialize_message(append_message);
         auto self(shared_from_this());
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_append_message),
-            [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     wait_for_ack(route_socket);
                 } 
@@ -409,22 +396,19 @@ private:
         std::string serialized_ack_message = serialize_message(ack_message);
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
-            [self](boost::system::error_code ec, std::size_t /*length*/) {
-                if (!ec) {
-                    std::cout << "Server append ack sent, then close socket" << std::endl;
-                } 
-                else {
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec)
                     std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
-                }
             });
     }
 
     void send_client_append_ack(bool success) {
         DFSMessage ack_message(CLIENT_APPEND_ACK, "", success);
         std::string serialized_ack_message = serialize_message(ack_message);
+        serialized_ack_message += '\n';
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
-            [this, self, success](boost::system::error_code ec, std::size_t /*length*/) {
+            [this, self, success](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     if (success) read_message();
                 } 
@@ -440,7 +424,7 @@ private:
         serialized_ack_message += '\n';
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
-            [this, self](boost::system::error_code ec, std::size_t /*length*/) {
+            [this, self](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     read_message();
                 } 
@@ -455,7 +439,7 @@ private:
         std::string serialized_start_message = serialize_message(start_message);
         auto self(shared_from_this());
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_start_message, serialized_start_message.size()),
-            [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     wait_for_ack(route_socket);
                 } 
@@ -470,7 +454,7 @@ private:
         std::string serialized_ack_message = serialize_message(ack_message);
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
-            [this, self](boost::system::error_code ec, std::size_t /*length*/) {
+            [this, self](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     read_message();
                 } 
@@ -482,7 +466,7 @@ private:
 
     void handle_read_file_chunk(std::shared_ptr<tcp::socket> route_socket) {
         std::ifstream& file = file_streams_[route_socket];
-        std::vector<char> buffer = read_file_chunk(file, 2);
+        std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
         if (!buffer.empty()) {
             send_server_write_chunk(route_socket, buffer);
         } 
@@ -496,7 +480,7 @@ private:
         std::string serialized_chunk_message = serialize_message(chunk_message);
         auto self(shared_from_this());
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_chunk_message, serialized_chunk_message.size()),
-            [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     wait_for_ack(route_socket);
                 } 
@@ -511,7 +495,7 @@ private:
         std::string serialized_ack_message = serialize_message(ack_message);
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_ack_message),
-            [this, self](boost::system::error_code ec, std::size_t /*length*/) {
+            [this, self](const boost::system::error_code& ec, std::size_t /*length*/) {
                 if (!ec) {
                     read_message();
                 } 
@@ -526,15 +510,23 @@ private:
         std::string serialized_end_message = serialize_message(end_message);
         auto self(shared_from_this());
         boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_end_message, serialized_end_message.size()),
-            [this, self, route_socket](boost::system::error_code ec, std::size_t /*length*/) mutable {
+            [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) mutable {
                 if (!ec) {
                     wait_for_ack(route_socket);
                 } 
                 else {
                     std::cerr << "Error routing end message: " << ec.message() << std::endl;
                 }
-                handleCompletion();
+                handle_server_write_completion();
             });
+    }
+
+    void handle_server_write_completion() {
+        std::lock_guard<std::mutex> lock(send_count_mutex_);
+        if (++send_count_ == REPLICA) {
+            std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
+            delete_file(write_path);
+        }
     }
 
     void send_server_write_ack() {
@@ -542,13 +534,9 @@ private:
         std::string serialized_message = serialize_message(message);
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
-            [self](boost::system::error_code ec, std::size_t /*length*/) {
-                if (!ec) {
-                    //socket_->close();
-                } 
-                else {
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec)
                     std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
-                }
             });
     }
 
@@ -559,13 +547,9 @@ private:
         serialized_message += '\n';
         auto self(shared_from_this());
         boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
-            [self](boost::system::error_code ec, std::size_t /*length*/) {
-                if (!ec) {
-                    //socket_->close();
-                } 
-                else {
+            [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (ec)
                     std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
-                }
             });
     }
 };

@@ -49,23 +49,6 @@ private:
         acceptor_.async_accept(*socket, [this, socket](const boost::system::error_code& ec) {
             if (!ec) {
                 std::make_shared<ClientSession>(socket, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
-                // create buffer
-                // std::shared_ptr<boost::asio::streambuf> streambuf = std::make_shared<boost::asio::streambuf>();
-                // boost::asio::async_read(*socket, *streambuf, boost::asio::transfer_at_least(1), [socket, streambuf](const boost::system::error_code& error_code, size_t bytes_transferred) {
-                //     (void)bytes_transferred;
-                //     if (!error_code) {
-                //         std::istream is(streambuf.get());
-                //         std::string request;
-                //         std::getline(is, request);
-                //         std::cout << "Received data: " << request << std::endl;
-                        
-                //         // deserialize the message using deserialize_message(data);
-                //         DFSMessage msg = deserialize_message(request);
-                //         std::cout << "Received data: " << msg.content << std::endl;
-                //     }
-                //     else
-                //         std::cerr << error_code.message() << std::endl;
-                // });
             }
             std::cout << "Accepting new connection" << std::endl;
             start_accept();

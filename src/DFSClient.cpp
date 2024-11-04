@@ -13,29 +13,60 @@ using boost::asio::ip::tcp;
 class DFSClient {
 public:
     DFSClient(boost::asio::io_context& io_context, const std::string& server_ip, unsigned short server_port)
-        : socket_(io_context) {
-        tcp::resolver resolver(io_context);
-        auto endpoints = resolver.resolve(server_ip, std::to_string(server_port));
-        boost::asio::connect(socket_, endpoints);
+        : io_context_(io_context) 
+        , socket_(io_context)
+        , server_ip_(server_ip)
+        , server_port_(server_port) {
+        read_input();
     }
 
-    void send_file(const std::string& file_path) {
-        std::ifstream file(file_path, std::ios::binary);
+    void create_file(const std::string& localfilename, const std::string& HyDFSfilename) {
+        std::ifstream file(localfilename, std::ios::binary);
         if (!file) {
-            std::cerr << "Failed to open file: " << file_path << std::endl;
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
             return;
         }
 
-        send_create_message(file_path);
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        boost::asio::connect(socket_, endpoints);
+
+        send_create_message(HyDFSfilename);
         if (!wait_for_create_ack())
             return;
 
-        std::cout << "Sending start message to server..." << std::endl;
-        //send_start_message(file_path);
-        //sleep(1);
+        std::cout << "Sending file data to server..." << std::endl;
+        std::size_t chunk_size = CHUNK_SIZE;
+        while (file) {
+            auto buffer = read_file_chunk(file, chunk_size);
+            if (!buffer.empty()) {
+                send_chunk_message(buffer.data(), buffer.size());
+                wait_for_chunk_ack();
+            }
+        }
+
+        std::cout << "Sending end message to server..." << std::endl;
+        send_end_message();
+        wait_for_write_ack();
+    }
+
+    void append_file(const std::string& localfilename, const std::string& HyDFSfilename) {
+        std::ifstream file(localfilename, std::ios::binary);
+        if (!file) {
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
+            return;
+        }
+
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        boost::asio::connect(socket_, endpoints);
+
+        send_append_message(HyDFSfilename);
+        if (!wait_for_append_ack())
+            return;
 
         std::cout << "Sending file data to server..." << std::endl;
-        std::size_t chunk_size = 2;
+        std::size_t chunk_size = CHUNK_SIZE;
         while (file) {
             auto buffer = read_file_chunk(file, chunk_size);
             if (!buffer.empty()) {
@@ -50,13 +81,24 @@ public:
     }
 
 private:
+    boost::asio::io_context& io_context_;
     tcp::socket socket_;
+    std::string server_ip_;
+    unsigned short server_port_;
+
 
     void send_create_message(const std::string& file_path) {
         DFSMessage message(CLIENT_CREATE, file_path);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
         std::cout << "File creation request sent to server." << std::endl;
+    }
+
+    void send_append_message(const std::string& file_path) {
+        DFSMessage message(CLIENT_APPEND, file_path);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
+        std::cout << "File append request sent to server." << std::endl;
     }
 
     bool wait_for_create_ack() {
@@ -73,6 +115,28 @@ private:
         ia >> message;
         if (message.type == CLIENT_CREATE_ACK) {
             std::cout << "File creation successful, server acknowledged." << std::endl;
+            return message.success;
+        } 
+        else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            return false;
+        }
+    }
+
+    bool wait_for_append_ack() {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket_, buffer, '\n');
+        std::cout << "Received acknowledgment from server." << std::endl;
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        std::istringstream iss(data);
+        boost::archive::text_iarchive ia(iss);
+        DFSMessage message;
+        ia >> message;
+        if (message.type == CLIENT_APPEND_ACK) {
+            std::cout << "File append successful, server acknowledged." << std::endl;
             return message.success;
         } 
         else {
@@ -135,13 +199,52 @@ private:
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
         }
     }
+
+    void read_input() {
+        std::string command;
+        while (true) {
+            std::cout << "Enter command: ";
+            std::getline(std::cin, command);
+            if (command.empty()) {
+                continue;
+            }
+
+            std::istringstream iss(command);
+            std::string cmd;
+            iss >> cmd;
+
+            if (cmd == "create") {
+                std::string localfilename, HyDFSfilename;
+                if (!(iss >> localfilename >> HyDFSfilename)) {
+                    std::cerr << "Invalid arguments for create command. Usage: create <localfilename> <HyDFSfilename>" << std::endl;
+                    continue;
+                }
+                create_file(localfilename, HyDFSfilename);
+            } 
+            else if (cmd == "get") {
+                std::string HyDFSfilename, localfilename;
+                if (!(iss >> HyDFSfilename >> localfilename)) {
+                    std::cerr << "Invalid arguments for get command. Usage: get <HyDFSfilename> <localfilename>" << std::endl;
+                    continue;
+                }
+                //handleGet(HyDFSfilename, localfilename);
+            } 
+            else if (cmd == "append") {
+                std::string localfilename, HyDFSfilename;
+                if (!(iss >> localfilename >> HyDFSfilename)) {
+                    std::cerr << "Invalid arguments for append command. Usage: append <localfilename> <HyDFSfilename>" << std::endl;
+                    continue;
+                }
+                append_file(localfilename, HyDFSfilename);
+            } 
+        }
+    }
 };
 
 int main() {
     try {
         boost::asio::io_context io_context;
         DFSClient client(io_context, COORDINATOR_IP, COORDINATOR_PORT);
-        client.send_file("example.txt");
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
     }
