@@ -12,8 +12,8 @@
 #define CLEANUP_INTERVAL 300s
 #define MAX_QUEUE_SIZE 8
 #define LOGNAME "server.log"
-// #define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
-#define INTRODUCER "localhost"
+#define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
+// #define INTRODUCER "localhost"
 
 using boost::asio::ip::udp;
 
@@ -140,7 +140,7 @@ public:
                 boost::asio::ip::udp::resolver::iterator iter = resolver_.resolve(query);
                 boost::asio::ip::udp::endpoint endpoint = *iter;
                 // local host 127.0.0.1
-                endpoint = *resolver_.resolve(udp::v4(), "localhost", std::to_string(port)).begin();
+                //endpoint = *resolver_.resolve(udp::v4(), "localhost", std::to_string(port)).begin();
 
                 socket_.connect(endpoint);
                 local_endpoint = socket_.local_endpoint();

@@ -765,7 +765,8 @@ private:
             ++curret_read_shard_;
             std::string shard_path = hydfs_file_name_ + "_" + std::to_string(curret_read_shard_);
             std::lock_guard<std::mutex> lock(file_map_mutex_);
-            bool complete = file_map_[hydfs_file_name_].shards[curret_read_shard_].second;
+            bool complete = curret_read_shard_ < file_map_[hydfs_file_name_].shards.size() ? 
+                file_map_[hydfs_file_name_].shards[curret_read_shard_].second : false;
             if (complete) {
                 std::cout << "Open next shard: " << shard_path << std::endl;
                 read_file_stream_.close();
