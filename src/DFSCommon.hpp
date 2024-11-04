@@ -23,8 +23,8 @@ inline unsigned int SHA1(const std::string& ip_address) {
     unsigned char hash[SHA_DIGEST_LENGTH];
     SHA1(reinterpret_cast<const unsigned char*>(input.c_str()), input.size(), hash);
 
-    // Convert the first byte of the SHA-1 hash to an integer and take the 10 least significant bits
-    unsigned int truncated_hash = hash[0] & 0x03FF;  // Mask the first 10 bits (0x03FF)
+    // Convert the first byte of the SHA-1 hash to an integer and take the 8 least significant bits
+    unsigned int truncated_hash = hash[0] & 0xFF;  // Mask the first 8 bits (0xFF)
 
     return truncated_hash;
 }
