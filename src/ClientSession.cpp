@@ -258,6 +258,7 @@ void ClientSession::handleServerWriteStart(const DFSMessage& msg, std::shared_pt
     shard_name_ = hydfs_file_name_ + "_" + std::to_string(file_map_[hydfs_file_name_].shards.size());
     shard_id_ = file_map_[hydfs_file_name_].shards.size();
     file_map_[hydfs_file_name_].shards.push_back({shard_name_, false});
+    if (std::filesystem::exists(shard_name_))    delete_file(shard_name_);
     send_server_write_start_ack();
 }
 

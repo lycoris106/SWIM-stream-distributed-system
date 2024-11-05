@@ -84,6 +84,47 @@ namespace boost {
     } // namespace serialization
 } // namespace boost
 
+SWIM_server::SWIM_server(boost::asio::io_context& io_context, unsigned short port): io_context_(io_context),
+    resolver_(io_context),
+    socket_(io_context, udp::endpoint(udp::v4(), port)),
+    suspicion_mode_(false),
+    leave_mode_(false),
+    ping_timer_(io_context),
+    ping_timeout_timer_(io_context),
+    cleanup_timer_(io_context),
+    ping_id_(0),
+    msg_id_(0),
+    input_stream_(io_context, ::dup(STDIN_FILENO)) {
+    try
+    {
+        boost::asio::ip::udp::resolver::query query(boost::asio::ip::udp::v4(), "8.8.8.8", "80");
+        boost::asio::ip::udp::resolver::iterator iter = resolver_.resolve(query);
+        boost::asio::ip::udp::endpoint endpoint = *iter;
+        // local host 127.0.0.1
+        // endpoint = *resolver_.resolve(udp::v4(), "localhost", std::to_string(port)).begin();
+
+        socket_.connect(endpoint);
+        local_endpoint = socket_.local_endpoint();
+        local_identifier = local_endpoint.address().to_string();
+        std::cout << "Local endpoint: " << local_endpoint << std::endl;
+        socket_.close();
+
+        introducer_endpoint = *resolver_.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
+        std::cout << "Introducer endpoint: " << introducer_endpoint << std::endl;
+    }
+    catch(const std::exception& e)
+    {
+        std::cerr << e.what() << '\n';
+    }
+
+    socket_ = udp::socket(io_context, local_endpoint);
+    member_list.push_back(Member(local_endpoint, std::time(nullptr)));
+
+    // read_input();
+    start_receive();
+    schedule_ping();
+}
+
 bool SWIM_server::memberExists(const std::vector<Member>& members, const Member& new_member) {
     return std::find_if(members.begin(), members.end(),
         [&new_member](const Member& member) {

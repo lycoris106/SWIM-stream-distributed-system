@@ -6,6 +6,7 @@
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include <filesystem>
 
 #define DFS_PORT 4950
 #define CHUNK_SIZE 2
