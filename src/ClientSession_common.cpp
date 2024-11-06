@@ -14,6 +14,7 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     curret_read_shard_(0),
     read_count_(0), 
     read_version_(0) {
+    // %%% Message Handler - Write %%%
     dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleClientCreate(msg, socket);
     });
@@ -56,6 +57,9 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     dispatcher_.registerHandler(SERVER_WRITE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleServerWriteAck(msg, socket);
     });
+    // %%% Message Handler - Write %%%
+
+    // %%% Message Handler - Read %%%
     dispatcher_.registerHandler(CLIENT_READ, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
         handleClientRead(msg, socket);
     });
@@ -80,6 +84,43 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     dispatcher_.registerHandler(SERVER_READ_END, [this](const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
         handleServerReadEnd(msg, socket);
     });
+    // %%% Message Handler - Read %%%
+
+    // %%% Message Handler - Merge %%%
+    dispatcher_.registerHandler(CLIENT_MERGE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleClientMerge(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_VERSION, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeVersion(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_VERSION_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeVersionAck(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_MASTER, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeMaster(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_MASTER_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeMasterAck(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_START, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeStart(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_START_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeStartAck(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_CHUNK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeChunk(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_CHUNK_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeChunkAck(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeEnd(msg, socket);
+    });
+    dispatcher_.registerHandler(SERVER_MERGE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleServerMergeAck(msg, socket);
+    });
+    // %%% Message Handler - Merge %%%
 }
 
 void ClientSession::start() {

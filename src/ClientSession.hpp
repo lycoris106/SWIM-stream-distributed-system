@@ -44,6 +44,13 @@ private:
     std::string latest_file_path_;
     std::mutex read_count_mutex_;
     std::ifstream latest_file_stream_;
+    int merge_count_;
+    int merge_version_;
+    Member merge_master_;
+    std::mutex merge_mutex_;
+    int merge_master_count_;
+    std::mutex merge_master_mutex_;
+    std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> merge_file_streams_;
 
     void read_message() ;
     void process_message(const char* data, std::size_t length, std::shared_ptr<tcp::socket> socket);
@@ -77,6 +84,20 @@ private:
     void handleServerReadEnd(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket);
     // %%% Message Handler - Read %%%
 
+    // %%% Message Handler - Merge %%%
+    void handleClientMerge(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeVersion(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeVersionAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeMaster(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeChunkAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleServerMergeMasterAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    // %%% Message Handler - Merge %%%
+
     void wait_for_server(std::shared_ptr<tcp::socket> route_socket);
 
     // %%% Write %%%
@@ -108,11 +129,25 @@ private:
     void send_server_read_chunk_ack(std::shared_ptr<boost::asio::ip::tcp::socket> route_socket);
     void send_server_read_end();
     void handle_read_file_chunk_client();
-    // prefix length
-    void send_client_read_length(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer);
+    void send_client_read_length(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer);    // prefix length
     void send_client_read_chunk(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer);
     void send_client_read_end(std::shared_ptr<tcp::socket> socket);
     // %%% Read %%%
+
+    // %%% Merge %%%
+    void send_server_merge_version(std::shared_ptr<tcp::socket> route_socket);
+    void send_server_merge_version_ack(int version);
+    void send_server_merge_master(std::shared_ptr<tcp::socket> route_socket);
+    void send_server_merge_master_ack();
+    void send_server_merge_start(std::shared_ptr<tcp::socket> route_socket);
+    void send_server_merge_start_ack();
+    void handle_read_file_chunk_merge(std::shared_ptr<tcp::socket> route_socket);
+    void send_server_merge_chunk(std::shared_ptr<tcp::socket> route_socket, std::vector<char> buffer);
+    void send_server_merge_chunk_ack();
+    void send_server_merge_end(std::shared_ptr<tcp::socket> route_socket);
+    void send_server_merge_ack();
+    void send_client_merge_ack();
+    // %%% Merge %%%
 };
 
 #endif // CLIENT_SESSION_HPP

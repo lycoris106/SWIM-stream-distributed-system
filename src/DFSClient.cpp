@@ -106,6 +106,16 @@ public:
         }
     }
 
+    void merge_file(const std::string& HyDFSfilename) {
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        boost::asio::connect(socket_, endpoints);
+
+        send_merge_message(HyDFSfilename);
+        if (!wait_for_merge_ack())
+            return;
+    }
+
 private:
     boost::asio::io_context& io_context_;
     tcp::socket socket_;
@@ -269,6 +279,30 @@ private:
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
     }
 
+    void send_merge_message(const std::string& file_path) {
+        DFSMessage message(CLIENT_MERGE, file_path);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
+        std::cout << "File merge request sent to server." << std::endl;
+    }
+
+    bool wait_for_merge_ack() {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket_, buffer, '\n');
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        DFSMessage message = deserialize_message(data);
+        if (message.type == CLIENT_MERGE_ACK) {
+            std::cout << "File merge successful, server acknowledged." << std::endl;
+            return message.success;
+        } else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            return false;
+        }
+    }
+
     void read_input() {
         std::string command;
         while (true) {
@@ -305,7 +339,18 @@ private:
                     continue;
                 }
                 append_file(localfilename, HyDFSfilename);
-            } 
+            }
+            else if (cmd == "merge") {
+                std::string HyDFSfilename;
+                if (!(iss >> HyDFSfilename)) {
+                    std::cerr << "Invalid arguments for merge command. Usage: merge <HyDFSfilename>" << std::endl;
+                    continue;
+                }
+                merge_file(HyDFSfilename);
+            }
+            else {
+                std::cerr << "Invalid command: " << cmd << std::endl;
+            }
         }
     }
 };

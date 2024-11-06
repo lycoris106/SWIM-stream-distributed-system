@@ -12,6 +12,7 @@
 #include <sstream>
 
 enum DFSMessageType {
+    // %%% Message - Write %%%
     CLIENT_CREATE,
     CLIENT_CREATE_ACK,
     CLIENT_APPEND,
@@ -30,6 +31,8 @@ enum DFSMessageType {
     SERVER_WRITE_CHUNK_ACK,
     SERVER_WRITE_END,
     SERVER_WRITE_ACK,
+    // %%% Message - Write %%%
+    // %%% Message - Read %%%
     CLIENT_READ,
     CLIENT_READ_ACK,
     CLIENT_READ_CHUNK,
@@ -41,6 +44,21 @@ enum DFSMessageType {
     SERVER_READ_CHUNK,
     SERVER_READ_CHUNK_ACK,
     SERVER_READ_END,
+    // %%% Message - Read %%%
+    // %%% Message - Merge %%%
+    CLIENT_MERGE,
+    CLIENT_MERGE_ACK,
+    SERVER_MERGE_VERSION,
+    SERVER_MERGE_VERSION_ACK,
+    SERVER_MERGE_MASTER,
+    SERVER_MERGE_MASTER_ACK,
+    SERVER_MERGE_START,
+    SERVER_MERGE_START_ACK,
+    SERVER_MERGE_CHUNK,
+    SERVER_MERGE_CHUNK_ACK,
+    SERVER_MERGE_END,
+    SERVER_MERGE_ACK,
+    // %%% Message - Merge %%%
 };
 
 inline std::string get_message_type(DFSMessageType type) {
