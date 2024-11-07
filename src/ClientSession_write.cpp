@@ -419,28 +419,62 @@ void ClientSession::send_client_multi_append_ack() {
 
 // %%% Recover %%%
 
+void ClientSession::handleRecoverWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    (void)socket;
+    std::cout << "Received recover write start" << std::endl;
+    hydfs_file_name_ = msg.content.data(); // Remember file name
+    curret_read_shard_ = 0; // From shard 0
+    DFSMessage message(RECOVER_START_ACK, "");
+    std::string serialized_message = serialize_message(message);
+    boost::asio::write(*socket, boost::asio::buffer(serialized_message));
+    read_message();
+}
+
+void ClientSession::handleRecoverStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    (void)socket;
+    (void)msg;
+    std::cout << "Received recover start ack" << std::endl;
+    
+}
+
 void ClientSession::handleRecoverWriteShard(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
+    (void)msg;
     std::cout << "Received replica shard" << std::endl;
+    shard_name_ = hydfs_file_name_ + "_" + std::to_string(curret_read_shard_);
+
+    write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
+    curret_read_shard_++;
+    file_map_[hydfs_file_name_].shards.push_back({shard_name_, true});
+    read_message();
+    // write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
+    // send_server_write_chunk_ack();
+
 }
+
 void ClientSession::handleRecoverWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
+    (void)msg;
     std::cout << "Received replica write ack" << std::endl;
 }
 
-// void ClientSession::handle_recover_chunk_write(std::shared_ptr<tcp::socket> route_socket) {
-//     // From handle_read_file_chunk_write()
-//     std::cout << "Handling recover chunk write..." << std::endl;
-//     std::ifstream file(hydfs_file_name_, std::ios::binary);
-//     std::cout << "Replicating file: " << hydfs_file_name_ << std::endl;
-//     std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
-//     if (!buffer.empty()) {
-//         send_server_write_chunk(route_socket, buffer);
-//     } 
-//     else {
-//         send_server_write_end(route_socket);
-//     }
-// }
+void ClientSession::handleRecoverWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    (void)socket;
+    (void)msg;
+    std::cout << "Received replica write end" << std::endl;
+}
+
+
+
+
+void ClientSession::send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket) {
+    DFSMessage message(RECOVER_WRITE_START, filename);
+    std::string serialized_message = serialize_message(message);
+
+    boost::asio::write(*route_socket, boost::asio::buffer(serialized_message));
+    wait_for_server(route_socket);
+    
+}
 
 void ClientSession::recoverStartWrite(Member& member, const std::string& filename) {
     // From handleClientWriteEnd()
@@ -466,12 +500,16 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
                 return;
             }
 
+            send_recover_start(filename, route_socket);
+
+            std::cout << "Start sending shard..." << std::endl;
+
             std::vector<char> buffer = read_file_chunk(read_file_stream, RECOVER_CHUNK);
             if (buffer.empty()) {
                 std::cout << "Buffer is empty," << std::endl;
                 continue;
             }
-
+            
             DFSMessage message(RECOVER_WRITE_SHARD, std::string(buffer.data(), buffer.size()));
             std::string serialized_message = serialize_message(message);
 
@@ -479,6 +517,11 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
             wait_for_server(route_socket);
             ++current_shard;
         } 
+
+        DFSMessage endMsg(RECOVER_WRITE_END, "");
+        std::string serialized_endMsg = serialize_message(endMsg);
+
+        boost::asio::write(*route_socket, boost::asio::buffer(serialized_endMsg));
     } catch (const boost::system::system_error& e) {
         std::cerr << "Error during recovery: " << e.what() << std::endl;
     }

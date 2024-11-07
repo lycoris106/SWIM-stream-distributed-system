@@ -157,8 +157,12 @@ private:
     // %%% Merge %%%
 
     // %%% Recover %%%
+    void handleRecoverWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleRecoverStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleRecoverWriteShard(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleRecoverWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleRecoverWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket);
 public:
     void recoverStartWrite(Member& member, const std::string& filename);
     // %%% Recover %%%

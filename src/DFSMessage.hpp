@@ -62,8 +62,12 @@ enum DFSMessageType {
     SERVER_MERGE_ACK,
     // %%% Message - Merge %%%
     // %%% Message - Recover %%%
+    RECOVER_WRITE_START,
+    RECOVER_START_ACK,
     RECOVER_WRITE_SHARD,
-    RECOVER_WRITE_ACK
+    RECOVER_WRITE_ACK,
+    RECOVER_WRITE_END
+    
     // %%% Message - Recover %%%
 };
 
@@ -112,8 +116,11 @@ inline std::string get_message_type(DFSMessageType type) {
         case SERVER_MERGE_CHUNK_ACK: return "SERVER_MERGE_CHUNK_ACK";
         case SERVER_MERGE_END: return "SERVER_MERGE_END";
         case SERVER_MERGE_ACK: return "SERVER_MERGE_ACK";
+        case RECOVER_WRITE_START: return "RECOVER_WRITE_START";
+        case RECOVER_START_ACK: return "RECOVER_START_ACK";
         case RECOVER_WRITE_SHARD: return "RECOVER_WRITE_SHARD";
         case RECOVER_WRITE_ACK: return "RECOVER_WRITE_ACK";
+        case RECOVER_WRITE_END: return "RECOVER_WRITE_END";
         default: return "UNKNOWN";
     }
 }
