@@ -14,7 +14,7 @@ using boost::asio::ip::tcp;
 
 class ClientSession : public std::enable_shared_from_this<ClientSession> {
 public:
-    ClientSession(std::shared_ptr<tcp::socket> socket, 
+    ClientSession(std::shared_ptr<tcp::socket> socket, Member local_member,
                   std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
                   std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex);
 
@@ -22,6 +22,7 @@ public:
 
 private:
     std::shared_ptr<tcp::socket> socket_;
+    Member local_member_;
     tcp::endpoint client_endpoint_;
     std::string hydfs_file_name_;
     std::map<unsigned int, Member>& member_map_;
@@ -35,8 +36,11 @@ private:
     int send_count_;
     std::mutex send_count_mutex_;
     MessageDispatcher dispatcher_;
+    bool multi_append_;
+    std::string multi_append_file_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> write_file_streams_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::string> read_file_paths_;
+    std::string read_endpoints_;
     int curret_read_shard_;
     std::ifstream read_file_stream_;
     int read_count_;
@@ -62,6 +66,7 @@ private:
     void handleClientAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleClientWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleClientWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleClientMultiAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleServerCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleServerCreateAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleServerAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
@@ -118,6 +123,7 @@ private:
     void handle_server_write_completion();
     void send_server_write_ack();
     void send_client_write_ack();
+    void send_client_multi_append_ack();
     // %%% Write %%%
 
     // %%% Read %%%

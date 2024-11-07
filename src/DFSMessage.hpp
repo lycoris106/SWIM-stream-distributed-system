@@ -21,6 +21,8 @@ enum DFSMessageType {
     CLIENT_WRITE_CHUNK_ACK,
     CLIENT_WRITE_END,
     CLIENT_WRITE_ACK,
+    CLIENT_MULTI_APPEND,
+    CLIENT_MULTI_APPEND_ACK,
     SERVER_CREATE,
     SERVER_CREATE_ACK,
     SERVER_APPEND,
@@ -71,6 +73,8 @@ inline std::string get_message_type(DFSMessageType type) {
         case CLIENT_WRITE_CHUNK_ACK: return "CLIENT_WRITE_CHUNK_ACK";
         case CLIENT_WRITE_END: return "CLIENT_WRITE_END";
         case CLIENT_WRITE_ACK: return "CLIENT_WRITE_ACK";
+        case CLIENT_MULTI_APPEND: return "CLIENT_MULTI_APPEND";
+        case CLIENT_MULTI_APPEND_ACK: return "CLIENT_MULTI_APPEND_ACK";
         case SERVER_CREATE: return "SERVER_CREATE";
         case SERVER_CREATE_ACK: return "SERVER_CREATE_ACK";
         case SERVER_APPEND: return "SERVER_APPEND";
@@ -92,6 +96,18 @@ inline std::string get_message_type(DFSMessageType type) {
         case SERVER_READ_CHUNK: return "SERVER_READ_CHUNK";
         case SERVER_READ_CHUNK_ACK: return "SERVER_READ_CHUNK_ACK";
         case SERVER_READ_END: return "SERVER_READ_END";
+        case CLIENT_MERGE: return "CLIENT_MERGE";
+        case CLIENT_MERGE_ACK: return "CLIENT_MERGE_ACK";
+        case SERVER_MERGE_VERSION: return "SERVER_MERGE_VERSION";
+        case SERVER_MERGE_VERSION_ACK: return "SERVER_MERGE_VERSION_ACK";
+        case SERVER_MERGE_MASTER: return "SERVER_MERGE_MASTER";
+        case SERVER_MERGE_MASTER_ACK: return "SERVER_MERGE_MASTER_ACK";
+        case SERVER_MERGE_START: return "SERVER_MERGE_START";
+        case SERVER_MERGE_START_ACK: return "SERVER_MERGE_START_ACK";
+        case SERVER_MERGE_CHUNK: return "SERVER_MERGE_CHUNK";
+        case SERVER_MERGE_CHUNK_ACK: return "SERVER_MERGE_CHUNK_ACK";
+        case SERVER_MERGE_END: return "SERVER_MERGE_END";
+        case SERVER_MERGE_ACK: return "SERVER_MERGE_ACK";
         default: return "UNKNOWN";
     }
 }

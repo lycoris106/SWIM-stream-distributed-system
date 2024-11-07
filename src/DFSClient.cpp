@@ -106,6 +106,32 @@ public:
         }
     }
 
+    void read_file_from_replica(const std::string& vm_name, const std::string& HyDFSfilename, const std::string& localfilename) {
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(vm_name, std::to_string(server_port_));
+        boost::asio::connect(socket_, endpoints);
+
+        send_read_from_replicat_message(vm_name, HyDFSfilename);
+        if (!wait_for_read_ack())
+            return;
+
+        std::ofstream file(localfilename, std::ios::binary);
+        if (!file) {
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
+            return;
+        }
+
+        std::cout << "Receiving file data from server..." << std::endl;
+        while (true) {
+            auto buffer = receive_chunk_message();
+            if (buffer.empty()) {
+                break;
+            }
+            process_chunk(buffer, file);
+            send_read_chunk_ack();
+        }
+    }
+
     void merge_file(const std::string& HyDFSfilename) {
         tcp::resolver resolver(io_context_);
         auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
@@ -114,6 +140,46 @@ public:
         send_merge_message(HyDFSfilename);
         if (!wait_for_merge_ack())
             return;
+    }
+
+    void multi_append_file(const std::string& filename, const std::vector<std::string>& vm_names, const std::vector<std::string>& local_filenames) {
+        if (vm_names.size() != local_filenames.size()) {
+            std::cerr << "The number of VM names and local filenames must be the same." << std::endl;
+            return;
+        }
+
+        std::vector<std::thread> threads;
+
+        for (size_t i = 0; i < vm_names.size(); i++) {
+            std::string vm_name = vm_names[i];
+            std::string local_filename = local_filenames[i];
+
+            threads.emplace_back([this, vm_name, local_filename, filename]() {
+                try {
+                    boost::asio::io_context io_context;
+                    tcp::resolver resolver(io_context);
+                    auto endpoints = resolver.resolve(vm_name, std::to_string(server_port_));
+                    tcp::socket socket(io_context);
+
+                    std::cout << "Resolving " << vm_name << "..." << std::endl;
+
+                    boost::asio::connect(socket, endpoints);
+
+                    std::cout << "Connected to " << socket.remote_endpoint() << std::endl;
+
+                    send_multi_append_message(socket, filename, local_filename);
+                } catch (const std::exception& e) {
+                    std::cerr << "Exception in thread: " << e.what() << std::endl;
+                }
+            });
+        }
+
+        // Join all threads
+        for (auto& thread : threads) {
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
     }
 
 private:
@@ -147,7 +213,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_CREATE_ACK) {
-            std::cout << "File creation successful, server acknowledged." << std::endl;
+            std::cout << "File creation acknowledged by server." << std::endl;
             return message.success;
         } 
         else {
@@ -166,7 +232,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_APPEND_ACK) {
-            std::cout << "File append successful, server acknowledged." << std::endl;
+            std::cout << "File append acknowledged by server." << std::endl;
             return message.success;
         } 
         else {
@@ -212,7 +278,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_WRITE_ACK) {
-            std::cout << "File transmission successful, server acknowledged." << std::endl;
+            std::cout << "File write successful acknowledged by server." << std::endl;
         } else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
         }
@@ -220,6 +286,13 @@ private:
 
     void send_read_message(const std::string& file_path) {
         DFSMessage message(CLIENT_READ, file_path);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
+        std::cout << "File read request sent to server." << std::endl;
+    }
+
+    void send_read_from_replicat_message(const std::string& vm_name, const std::string& file_path) {
+        DFSMessage message(CLIENT_READ, file_path + " " + vm_name);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
         std::cout << "File read request sent to server." << std::endl;
@@ -234,7 +307,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_READ_ACK) {
-            std::cout << "File read successful, server acknowledged." << std::endl;
+            std::cout << "File read acknowledged by server." << std::endl;
             return message.success;
         } else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
@@ -303,6 +376,29 @@ private:
         }
     }
 
+    void send_multi_append_message(tcp::socket& socket, const std::string& filename, const std::string& local_filename) {
+        DFSMessage message(CLIENT_MULTI_APPEND, filename + " " + local_filename);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket, boost::asio::buffer(serialized_message));
+        wait_for_multi_append_ack(socket);
+    }
+
+    void wait_for_multi_append_ack(tcp::socket& socket) {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(socket, buffer, '\n');
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        DFSMessage message = deserialize_message(data);
+        if (message.type == CLIENT_MULTI_APPEND_ACK) {
+            std::cout << "File append successful, server " << socket.remote_endpoint().address().to_string() << " acknowledged." << std::endl;
+        } 
+        else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+        }
+    }
+
     void read_input() {
         std::string command;
         while (true) {
@@ -347,6 +443,41 @@ private:
                     continue;
                 }
                 merge_file(HyDFSfilename);
+            }
+            else if (cmd == "getfromreplica") {
+                std::string vm_name, HyDFSfilename, localfilename;
+                if (!(iss >> vm_name >> HyDFSfilename >> localfilename)) {
+                    std::cerr << "Invalid arguments for getfromreplica command. Usage: getfromreplica <VMname> <HyDFSfilename> <localfilename>" << std::endl;
+                    continue;
+                }
+                read_file_from_replica(vm_name, HyDFSfilename, localfilename);
+            }
+            else if (cmd == "multiappend") {
+                std::string filename;
+                if (!(iss >> filename)) {
+                    std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <filename> <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
+                    continue;
+                }
+
+                std::vector<std::string> tokens;
+                std::string token;
+                while (iss >> token) {
+                    tokens.push_back(token);
+                }
+
+                if (tokens.size() & 1) {
+                    std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
+                    continue;
+                }
+
+                std::vector<std::string> vm_names;
+                std::vector<std::string> local_filenames;
+                for (std::size_t i = 0; i < tokens.size() / 2; i++)
+                    vm_names.push_back(tokens[i]);
+                for (std::size_t i = tokens.size() / 2; i < tokens.size(); i++)
+                    local_filenames.push_back(tokens[i]);
+
+                multi_append_file(filename, vm_names, local_filenames);
             }
             else {
                 std::cerr << "Invalid command: " << cmd << std::endl;

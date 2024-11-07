@@ -1,9 +1,10 @@
 #include "ClientSession.hpp"
 
-ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, 
+ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_member,
     std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
     std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex) : 
     socket_(socket),
+    local_member_(local_member),
     client_endpoint_(socket_->remote_endpoint()),
     member_map_(member_map), 
     map_mutex_(map_mutex),
@@ -11,9 +12,13 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     file_map_mutex_(file_map_mutex),
     write_count_(0),  
     send_count_(0), 
+    multi_append_(false),
     curret_read_shard_(0),
     read_count_(0), 
     read_version_(0),
+    merge_count_(0), 
+    merge_version_(0), 
+    merge_master_count_(0),
     recover_write_(false) {
     // %%% Message Handler - Write %%%
     dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
@@ -27,6 +32,9 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     });
     dispatcher_.registerHandler(CLIENT_WRITE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleClientWriteEnd(msg, socket);
+    });
+    dispatcher_.registerHandler(CLIENT_MULTI_APPEND, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleClientMultiAppend(msg, socket);
     });
     dispatcher_.registerHandler(SERVER_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleServerCreate(msg, socket);
