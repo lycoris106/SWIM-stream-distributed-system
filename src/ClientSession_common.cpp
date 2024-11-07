@@ -5,7 +5,6 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
     std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex) : 
     socket_(socket),
     local_member_(local_member),
-    client_endpoint_(socket_->remote_endpoint()),
     member_map_(member_map), 
     map_mutex_(map_mutex),
     file_map_(file_map),
@@ -20,6 +19,10 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
     merge_version_(0), 
     merge_master_count_(0),
     recover_write_(false) {
+    
+    if (socket_->is_open()) {
+        client_endpoint_ = socket_->remote_endpoint();
+    }
     // %%% Message Handler - Write %%%
     dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleClientCreate(msg, socket);
