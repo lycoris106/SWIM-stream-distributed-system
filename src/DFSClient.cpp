@@ -6,7 +6,7 @@
 #include "DFSMessage.hpp"
 
 #define COORDINATOR_IP "localhost"
-#define COORDINATOR_PORT 4950
+#define COORDINATOR_PORT 4321
 
 using boost::asio::ip::tcp;
 

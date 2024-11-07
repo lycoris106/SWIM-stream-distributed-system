@@ -4,7 +4,7 @@
 #include <mutex>
 #include <iostream>
 
-#define LISTEN_PORT 4950
+#define LISTEN_PORT 4321
 #define PING_ROUNDS 5
 #define PING_INTERVAL 2000ms
 #define PING_TIMEOUT 1900ms
