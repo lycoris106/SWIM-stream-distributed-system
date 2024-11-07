@@ -94,6 +94,7 @@ void ClientSession::handleServerMergeMaster(const DFSMessage& msg, std::shared_p
     std::vector<Member> route_members = get_route_members();
     auto self(shared_from_this());
     for (const auto& member : route_members) {
+        if (member.endpoint == local_member_.endpoint)  continue;
         std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
         tcp::resolver resolver(socket_->get_executor());
         auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));

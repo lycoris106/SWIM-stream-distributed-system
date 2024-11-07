@@ -14,7 +14,7 @@ using boost::asio::ip::tcp;
 
 class ClientSession : public std::enable_shared_from_this<ClientSession> {
 public:
-    ClientSession(std::shared_ptr<tcp::socket> socket, 
+    ClientSession(std::shared_ptr<tcp::socket> socket, Member local_member,
                   std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
                   std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex);
 
@@ -22,6 +22,7 @@ public:
 
 private:
     std::shared_ptr<tcp::socket> socket_;
+    Member local_member_;
     tcp::endpoint client_endpoint_;
     std::string hydfs_file_name_;
     std::map<unsigned int, Member>& member_map_;

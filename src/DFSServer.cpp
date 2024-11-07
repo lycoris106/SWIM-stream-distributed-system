@@ -24,9 +24,9 @@ public:
             this->failureCallback(member);
         });
 
-        Member local_member = swim_server_.get_local_member();
-        unsigned int hashed_value = SHA1(local_member.endpoint.address().to_string() + ":" + std::to_string(local_member.endpoint.port()));
-        member_map_[hashed_value] = local_member;
+        local_member_ = swim_server_.get_local_member();
+        unsigned int hashed_value = SHA1(local_member_.endpoint.address().to_string() + ":" + std::to_string(local_member_.endpoint.port()));
+        member_map_[hashed_value] = local_member_;
 
         start_accept();
         read_input();
@@ -42,12 +42,13 @@ private:
     boost::asio::streambuf input_buffer_;
     std::unordered_map<std::string, FileInfo> file_map_;
     std::mutex file_map_mutex_;
+    Member local_member_;
 
     void start_accept() {
         std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
         acceptor_.async_accept(*socket, [this, socket](const boost::system::error_code& ec) {
             if (!ec) {
-                std::make_shared<ClientSession>(socket, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
+                std::make_shared<ClientSession>(socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
             }
             std::cout << "Accepting new connection" << std::endl;
             start_accept();

@@ -1,9 +1,10 @@
 #include "ClientSession.hpp"
 
-ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, 
+ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_member,
     std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
     std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex) : 
     socket_(socket),
+    local_member_(local_member),
     client_endpoint_(socket_->remote_endpoint()),
     member_map_(member_map), 
     map_mutex_(map_mutex),
@@ -13,7 +14,10 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     send_count_(0), 
     curret_read_shard_(0),
     read_count_(0), 
-    read_version_(0) {
+    read_version_(0), 
+    merge_count_(0), 
+    merge_version_(0), 
+    merge_master_count_(0) {
     // %%% Message Handler - Write %%%
     dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleClientCreate(msg, socket);

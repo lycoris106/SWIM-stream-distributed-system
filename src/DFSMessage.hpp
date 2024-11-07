@@ -92,6 +92,18 @@ inline std::string get_message_type(DFSMessageType type) {
         case SERVER_READ_CHUNK: return "SERVER_READ_CHUNK";
         case SERVER_READ_CHUNK_ACK: return "SERVER_READ_CHUNK_ACK";
         case SERVER_READ_END: return "SERVER_READ_END";
+        case CLIENT_MERGE: return "CLIENT_MERGE";
+        case CLIENT_MERGE_ACK: return "CLIENT_MERGE_ACK";
+        case SERVER_MERGE_VERSION: return "SERVER_MERGE_VERSION";
+        case SERVER_MERGE_VERSION_ACK: return "SERVER_MERGE_VERSION_ACK";
+        case SERVER_MERGE_MASTER: return "SERVER_MERGE_MASTER";
+        case SERVER_MERGE_MASTER_ACK: return "SERVER_MERGE_MASTER_ACK";
+        case SERVER_MERGE_START: return "SERVER_MERGE_START";
+        case SERVER_MERGE_START_ACK: return "SERVER_MERGE_START_ACK";
+        case SERVER_MERGE_CHUNK: return "SERVER_MERGE_CHUNK";
+        case SERVER_MERGE_CHUNK_ACK: return "SERVER_MERGE_CHUNK_ACK";
+        case SERVER_MERGE_END: return "SERVER_MERGE_END";
+        case SERVER_MERGE_ACK: return "SERVER_MERGE_ACK";
         default: return "UNKNOWN";
     }
 }
