@@ -51,6 +51,7 @@ private:
     int merge_master_count_;
     std::mutex merge_master_mutex_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> merge_file_streams_;
+    bool recover_write_;
 
     void read_message() ;
     void process_message(const char* data, std::size_t length, std::shared_ptr<tcp::socket> socket);
@@ -148,6 +149,12 @@ private:
     void send_server_merge_ack();
     void send_client_merge_ack();
     // %%% Merge %%%
+
+    // %%% Recover %%%
+    void handle_recover_chunk_write(std::shared_ptr<tcp::socket> route_socket);
+public:
+    void recoverStartWrite(Member& member, const std::string& filename);
+    // %%% Recover %%%
 };
 
 #endif // CLIENT_SESSION_HPP

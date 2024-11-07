@@ -25,8 +25,8 @@ public:
         });
 
         Member local_member = swim_server_.get_local_member();
-        unsigned int hashed_value = SHA1(local_member.endpoint.address().to_string() + ":" + std::to_string(local_member.endpoint.port()));
-        member_map_[hashed_value] = local_member;
+        local_hash = SHA1(local_member.endpoint.address().to_string() + ":" + std::to_string(local_member.endpoint.port()));
+        member_map_[local_hash] = local_member;
 
         start_accept();
         read_input();
@@ -42,6 +42,7 @@ private:
     boost::asio::streambuf input_buffer_;
     std::unordered_map<std::string, FileInfo> file_map_;
     std::mutex file_map_mutex_;
+    unsigned int local_hash;
 
     void start_accept() {
         std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
@@ -68,9 +69,81 @@ private:
     }
 
     void failureCallback(const Member& member) {
-        unsigned int hashed_value = SHA1(member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port()));
-        member_map_.erase(hashed_value);
+        unsigned int failed_hash = SHA1(member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port()));
+
+        std::lock_guard<std::mutex> lock(map_mutex_);
+
+        unsigned int ori_pred_hash = get_predecessor_hash(local_hash);
+        unsigned int ori_succ_hash = get_successor_hash(local_hash);
+
+        member_map_.erase(failed_hash);
+
+        for (const auto& file_entry : file_map_) {
+            const std::string& filename = file_entry.first;
+            unsigned int first_route_hash = get_first_route_hash(filename);
+
+            // Case 1: Failed node is the original successor
+            if (failed_hash == ori_succ_hash) {
+                if (first_route_hash == ori_pred_hash) {
+                    unsigned int new_succ_hash = get_successor_hash(local_hash);
+                    replicate_file(filename, new_succ_hash);
+                } 
+                else if (first_route_hash == local_hash) {
+                    unsigned int new_sec_succ_hash = get_successor_hash(get_successor_hash(local_hash));
+                    replicate_file(filename, new_sec_succ_hash);
+                }
+            } else if (failed_hash == ori_pred_hash) {
+                if (first_route_hash == failed_hash) {
+                    unsigned int new_sec_succ_hash = get_successor_hash(get_successor_hash(local_hash));
+                    replicate_file(filename, new_sec_succ_hash);
+                }
+            }
+        
+        }
+
+        
     }
+    // Helper function to get predecessor's hash
+    unsigned int get_predecessor_hash(unsigned int cur_hash) {
+        std::lock_guard<std::mutex> lock(map_mutex_);
+        auto it = member_map_.find(cur_hash);
+        if (it == member_map_.begin()) {
+            return (--member_map_.end())->first;
+        }
+        return (--it)->first;
+    }
+
+    // Helper function to get successor's hash
+    unsigned int get_successor_hash(unsigned int cur_hash) {
+        std::lock_guard<std::mutex> lock(map_mutex_);
+        auto it = member_map_.find(cur_hash);
+        ++it;
+        if (it == member_map_.end()) {
+            return member_map_.begin()->first;
+        }
+        return it->first;
+    }
+
+    // Helper function to get the first route member hash of a file
+    unsigned int get_first_route_hash(const std::string& filename) {
+        unsigned int sha1_value = SHA1(filename);
+        
+        std::lock_guard<std::mutex> lock(map_mutex_);
+        auto it = member_map_.upper_bound(sha1_value);
+        if (it == member_map_.end()) {
+            return member_map_.begin()->first;
+        }
+        else return it->first;
+
+    }
+
+    // Function to replicate a file to a specific node
+    void replicate_file(const std::string& filename, unsigned int target_hash) {
+        std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
+        Member& dest_member = member_map_[target_hash];
+        std::make_shared<ClientSession>(socket, member_map_, map_mutex_, file_map_, file_map_mutex_)->recoverStartWrite(dest_member, filename);
+    }
+
 
     void read_input() {
     boost::asio::async_read_until(input_stream_, input_buffer_, '\n',

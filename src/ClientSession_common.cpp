@@ -13,7 +13,8 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket,
     send_count_(0), 
     curret_read_shard_(0),
     read_count_(0), 
-    read_version_(0) {
+    read_version_(0),
+    recover_write_(false) {
     // %%% Message Handler - Write %%%
     dispatcher_.registerHandler(CLIENT_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleClientCreate(msg, socket);
