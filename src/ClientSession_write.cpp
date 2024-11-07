@@ -71,6 +71,30 @@ void ClientSession::handleClientWriteEnd(const DFSMessage& msg, std::shared_ptr<
     }
 }
 
+void ClientSession::handleClientMultiAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    (void)socket;
+    std::istringstream iss(msg.content);
+    iss >> hydfs_file_name_ >> multi_append_file_;
+    multi_append_ = true;
+    std::vector<Member> route_members = get_route_members();
+
+    auto self(shared_from_this());
+    for (const auto& member : route_members) {
+        std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
+        tcp::resolver resolver(socket_->get_executor());
+        auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
+        boost::asio::async_connect(*route_socket, endpoints,
+            [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
+                if (!ec) {
+                    send_server_write_start(route_socket);
+                } 
+                else {
+                    std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
+                }
+            });
+    }
+}
+
 void ClientSession::handleServerCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
     std::cout << "Handle server create" << std::endl;
@@ -112,6 +136,7 @@ void ClientSession::handleServerWriteStart(const DFSMessage& msg, std::shared_pt
 void ClientSession::handleServerWriteStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
     std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
+    if (multi_append_) write_path = multi_append_file_;
     std::ifstream file(write_path, std::ios::binary);
     if (!file) {
         std::cerr << "Failed to open file: " << write_path << std::endl;
@@ -144,8 +169,13 @@ void ClientSession::handleServerWriteAck(const DFSMessage& msg, std::shared_ptr<
     (void)msg;
     (void)socket;
     std::lock_guard<std::mutex> lock(write_count_mutex_);
-    if (++write_count_ == QUORUM)
+    ++write_count_;
+    if (write_count_ == QUORUM && !multi_append_) {
         send_client_write_ack();
+    }
+    if (write_count_ == REPLICA && multi_append_) {
+        send_client_multi_append_ack();
+    }
 }
 // %%% Message Handler - Write %%%
 
@@ -362,6 +392,17 @@ void ClientSession::send_client_write_ack() {
     DFSMessage message(CLIENT_WRITE_ACK, "");
     std::string serialized_message = serialize_message(message);
     serialized_message += '\n';
+    auto self(shared_from_this());
+    boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
+        [self](const boost::system::error_code& ec, std::size_t /*length*/) {
+            if (ec)
+                std::cerr << "Error sending acknowledgment: " << ec.message() << std::endl;
+        });
+}
+
+void ClientSession::send_client_multi_append_ack() {
+    DFSMessage message(CLIENT_MULTI_APPEND_ACK, "");
+    std::string serialized_message = serialize_message(message);
     auto self(shared_from_this());
     boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
         [self](const boost::system::error_code& ec, std::size_t /*length*/) {

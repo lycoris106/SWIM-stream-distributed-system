@@ -21,6 +21,8 @@ enum DFSMessageType {
     CLIENT_WRITE_CHUNK_ACK,
     CLIENT_WRITE_END,
     CLIENT_WRITE_ACK,
+    CLIENT_MULTI_APPEND,
+    CLIENT_MULTI_APPEND_ACK,
     SERVER_CREATE,
     SERVER_CREATE_ACK,
     SERVER_APPEND,
@@ -71,6 +73,8 @@ inline std::string get_message_type(DFSMessageType type) {
         case CLIENT_WRITE_CHUNK_ACK: return "CLIENT_WRITE_CHUNK_ACK";
         case CLIENT_WRITE_END: return "CLIENT_WRITE_END";
         case CLIENT_WRITE_ACK: return "CLIENT_WRITE_ACK";
+        case CLIENT_MULTI_APPEND: return "CLIENT_MULTI_APPEND";
+        case CLIENT_MULTI_APPEND_ACK: return "CLIENT_MULTI_APPEND_ACK";
         case SERVER_CREATE: return "SERVER_CREATE";
         case SERVER_CREATE_ACK: return "SERVER_CREATE_ACK";
         case SERVER_APPEND: return "SERVER_APPEND";

@@ -12,6 +12,7 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
     file_map_mutex_(file_map_mutex),
     write_count_(0),  
     send_count_(0), 
+    multi_append_(false),
     curret_read_shard_(0),
     read_count_(0), 
     read_version_(0), 
@@ -30,6 +31,9 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
     });
     dispatcher_.registerHandler(CLIENT_WRITE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleClientWriteEnd(msg, socket);
+    });
+    dispatcher_.registerHandler(CLIENT_MULTI_APPEND, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleClientMultiAppend(msg, socket);
     });
     dispatcher_.registerHandler(SERVER_CREATE, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleServerCreate(msg, socket);

@@ -36,6 +36,8 @@ private:
     int send_count_;
     std::mutex send_count_mutex_;
     MessageDispatcher dispatcher_;
+    bool multi_append_;
+    std::string multi_append_file_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> write_file_streams_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::string> read_file_paths_;
     int curret_read_shard_;
@@ -62,6 +64,7 @@ private:
     void handleClientAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleClientWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleClientWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleClientMultiAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleServerCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleServerCreateAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleServerAppend(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
@@ -118,6 +121,7 @@ private:
     void handle_server_write_completion();
     void send_server_write_ack();
     void send_client_write_ack();
+    void send_client_multi_append_ack();
     // %%% Write %%%
 
     // %%% Read %%%

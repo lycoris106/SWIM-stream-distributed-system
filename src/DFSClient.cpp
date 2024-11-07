@@ -116,6 +116,25 @@ public:
             return;
     }
 
+    void multi_append_file(const std::string& filename, std::vector<std::string> vm_names, std::vector<std::string> local_filenames) {
+        for (int i = 0; i < vm_names.size(); i++) {
+            std::string vm_name = vm_names[i];
+            std::string local_filename = local_filenames[i];
+            tcp::resolver resolver(io_context_);
+            auto endpoints = resolver.resolve(vm_name, std::to_string(server_port_));
+            std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
+            boost::asio::async_connect(*socket, endpoints,
+                [this, socket, filename, local_filename](const boost::system::error_code& ec, tcp::endpoint) {
+                    if (!ec) {
+                        send_multi_append_message(socket, filename, local_filename);
+                    } 
+                    else {
+                        std::cerr << "Error connecting to server: " << ec.message() << std::endl;
+                    }
+                });
+        }
+    }
+
 private:
     boost::asio::io_context& io_context_;
     tcp::socket socket_;
@@ -303,6 +322,36 @@ private:
         }
     }
 
+    void send_multi_append_message(std::shared_ptr<tcp::socket> socket, const std::string& filename, const std::string& local_filename) {
+        DFSMessage message(CLIENT_MULTI_APPEND, filename + " " + local_filename);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
+            [this, socket, filename, local_filename](const boost::system::error_code& ec, std::size_t /*length*/) {
+                if (!ec) {
+                    wait_for_multi_append_ack(socket);
+                } 
+                else {
+                    std::cerr << "Error sending append message: " << ec.message() << std::endl;
+                }
+            });
+    }
+
+    void wait_for_multi_append_ack(std::shared_ptr<tcp::socket> socket) {
+        boost::asio::streambuf buffer;
+        boost::asio::read_until(*socket, buffer, '\n');
+        std::istream is(&buffer);
+        std::string data;
+        std::getline(is, data);
+
+        DFSMessage message = deserialize_message(data);
+        if (message.type == CLIENT_MULTI_APPEND_ACK) {
+            std::cout << "File append successful, server" << socket->remote_endpoint().address().to_string() << " acknowledged." << std::endl;
+        } 
+        else {
+            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+        }
+    }
+
     void read_input() {
         std::string command;
         while (true) {
@@ -347,6 +396,33 @@ private:
                     continue;
                 }
                 merge_file(HyDFSfilename);
+            }
+            else if (cmd == "multiappend") {
+                std::string filename;
+                if (!(iss >> filename)) {
+                    std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <filename> <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
+                    continue;
+                }
+
+                std::vector<std::string> tokens;
+                std::string token;
+                while (iss >> token) {
+                    tokens.push_back(token);
+                }
+
+                if (tokens.size() & 1) {
+                    std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
+                    continue;
+                }
+
+                std::vector<std::string> vm_names;
+                std::vector<std::string> local_filenames;
+                for (std::size_t i = 0; i < tokens.size() / 2; i++)
+                    vm_names.push_back(tokens[i]);
+                for (std::size_t i = tokens.size() / 2; i < tokens.size(); i++)
+                    local_filenames.push_back(tokens[i]);
+
+                multi_append_file(filename, vm_names, local_filenames);
             }
             else {
                 std::cerr << "Invalid command: " << cmd << std::endl;
