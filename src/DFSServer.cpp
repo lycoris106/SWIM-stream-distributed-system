@@ -143,7 +143,7 @@ private:
     void replicate_file(const std::string& filename, unsigned int target_hash) {
         std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
         Member& dest_member = member_map_[target_hash];
-        std::make_shared<ClientSession>(socket, member_map_, map_mutex_, file_map_, file_map_mutex_)->recoverStartWrite(dest_member, filename);
+        std::make_shared<ClientSession>(socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->recoverStartWrite(dest_member, filename);
     }
 
 
