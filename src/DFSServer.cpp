@@ -107,7 +107,6 @@ private:
     }
     // Helper function to get predecessor's hash
     unsigned int get_predecessor_hash(unsigned int cur_hash) {
-        std::lock_guard<std::mutex> lock(map_mutex_);
         auto it = member_map_.find(cur_hash);
         if (it == member_map_.begin()) {
             return (--member_map_.end())->first;
@@ -117,7 +116,6 @@ private:
 
     // Helper function to get successor's hash
     unsigned int get_successor_hash(unsigned int cur_hash) {
-        std::lock_guard<std::mutex> lock(map_mutex_);
         auto it = member_map_.find(cur_hash);
         ++it;
         if (it == member_map_.end()) {
@@ -130,7 +128,6 @@ private:
     unsigned int get_first_route_hash(const std::string& filename) {
         unsigned int sha1_value = SHA1(filename);
         
-        std::lock_guard<std::mutex> lock(map_mutex_);
         auto it = member_map_.upper_bound(sha1_value);
         if (it == member_map_.end()) {
             return member_map_.begin()->first;

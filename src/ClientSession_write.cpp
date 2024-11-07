@@ -448,6 +448,7 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
     hydfs_file_name_ = filename;
     recover_write_ = true;
     auto self(shared_from_this());
+    std::cout << "Starting to recover replica..." << std::endl;
 
     std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
     tcp::resolver resolver(socket_->get_executor());
