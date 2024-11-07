@@ -16,6 +16,9 @@ void ClientSession::handleClientRead(const DFSMessage& msg, std::shared_ptr<boos
     auto self(shared_from_this());
     std::shared_ptr<boost::asio::ip::tcp::socket> route_socket = std::make_shared<boost::asio::ip::tcp::socket>(socket_->get_executor());
     auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
+    if (!read_endpoints_.empty()) {
+        endpoints = resolver.resolve(read_endpoints_, std::to_string(member.endpoint.port()));
+    }
     boost::asio::async_connect(*route_socket, endpoints,
         [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
             if (!ec) {
