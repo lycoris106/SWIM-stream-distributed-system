@@ -135,11 +135,6 @@ void ClientSession::handleServerWriteStart(const DFSMessage& msg, std::shared_pt
 
 void ClientSession::handleServerWriteStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
-
-    if (recover_write_) {
-        handle_recover_chunk_write(socket);
-        return;
-    }
     std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
     if (multi_append_) write_path = multi_append_file_;
     std::ifstream file(write_path, std::ios::binary);
@@ -159,7 +154,7 @@ void ClientSession::handleServerWriteChunk(const DFSMessage& msg, std::shared_pt
 
 void ClientSession::handleServerWriteChunkAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
-    handle_read_file_chunk_write(socket);
+    handle_read_file_chunk_write(socket);  
 }
 
 void ClientSession::handleServerWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
@@ -174,10 +169,6 @@ void ClientSession::handleServerWriteAck(const DFSMessage& msg, std::shared_ptr<
     (void)msg;
     (void)socket;
 
-    if (recover_write_) {
-        std::cout << "Finished writing to replica." << std::endl;
-        return;
-    }
     
     std::lock_guard<std::mutex> lock(write_count_mutex_);
     ++write_count_;
@@ -374,10 +365,8 @@ void ClientSession::send_server_write_end(std::shared_ptr<tcp::socket> route_soc
             } 
             else {
                 std::cerr << "Error routing end message: " << ec.message() << std::endl;
-            }
-            if (!recover_write_) {
-                handle_server_write_completion();
-            }
+            }            
+            handle_server_write_completion();
         });
 }
 
@@ -430,18 +419,28 @@ void ClientSession::send_client_multi_append_ack() {
 
 // %%% Recover %%%
 
-void ClientSession::handle_recover_chunk_write(std::shared_ptr<tcp::socket> route_socket) {
-    // From handle_read_file_chunk_write()
-    std::cout << "Handling recover chunk write..." << std::endl;
-    std::ifstream file(hydfs_file_name_, std::ios::binary);
-    std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
-    if (!buffer.empty()) {
-        send_server_write_chunk(route_socket, buffer);
-    } 
-    else {
-        send_server_write_end(route_socket);
-    }
+void ClientSession::handleRecoverWriteShard(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    (void)socket;
+    std::cout << "Received replica shard" << std::endl;
 }
+void ClientSession::handleRecoverWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    (void)socket;
+    std::cout << "Received replica write ack" << std::endl;
+}
+
+// void ClientSession::handle_recover_chunk_write(std::shared_ptr<tcp::socket> route_socket) {
+//     // From handle_read_file_chunk_write()
+//     std::cout << "Handling recover chunk write..." << std::endl;
+//     std::ifstream file(hydfs_file_name_, std::ios::binary);
+//     std::cout << "Replicating file: " << hydfs_file_name_ << std::endl;
+//     std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
+//     if (!buffer.empty()) {
+//         send_server_write_chunk(route_socket, buffer);
+//     } 
+//     else {
+//         send_server_write_end(route_socket);
+//     }
+// }
 
 void ClientSession::recoverStartWrite(Member& member, const std::string& filename) {
     // From handleClientWriteEnd()
@@ -453,15 +452,36 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
     std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
     tcp::resolver resolver(socket_->get_executor());
     auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
-    boost::asio::async_connect(*route_socket, endpoints,
-        [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
-            if (!ec) {
-                send_server_write_start(route_socket);
-            } 
-            else {
-                std::cerr << "Error connecting to routed server: " << ec.message() << std::endl;
+    try {
+        boost::asio::connect(*route_socket, endpoints);
+
+        int current_shard = 0;
+        while (current_shard < file_map_[filename].shards.size() && file_map_[filename].shards[current_shard].second) {
+            std::cout << "Replicating shard: " << current_shard << std::endl;
+            std::string shard_path = filename + "_" + std::to_string(current_shard);
+            std::ifstream read_file_stream(shard_path, std::ios::binary);
+
+            if (!read_file_stream) {
+                std::cerr << "Failed to open shard file: " << shard_path << std::endl;
+                return;
             }
-        });
+
+            std::vector<char> buffer = read_file_chunk(read_file_stream, RECOVER_CHUNK);
+            if (buffer.empty()) {
+                std::cout << "Buffer is empty," << std::endl;
+                continue;
+            }
+
+            DFSMessage message(RECOVER_WRITE_SHARD, std::string(buffer.data(), buffer.size()));
+            std::string serialized_message = serialize_message(message);
+
+            boost::asio::write(*route_socket, boost::asio::buffer(serialized_message));
+            wait_for_server(route_socket);
+            ++current_shard;
+        } 
+    } catch (const boost::system::system_error& e) {
+        std::cerr << "Error during recovery: " << e.what() << std::endl;
+    }
 }
 
 

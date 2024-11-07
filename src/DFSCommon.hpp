@@ -10,6 +10,7 @@
 
 #define DFS_PORT 4321
 #define CHUNK_SIZE 2
+#define RECOVER_CHUNK 4096
 //#define CHUNK_SIZE 32 * 1024
 
 struct FileInfo {

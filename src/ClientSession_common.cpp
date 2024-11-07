@@ -133,6 +133,14 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
         handleServerMergeAck(msg, socket);
     });
     // %%% Message Handler - Merge %%%
+    // %%% Message Handler - Recover %%%
+    dispatcher_.registerHandler(RECOVER_WRITE_SHARD, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleRecoverWriteShard(msg, socket);
+    });
+    dispatcher_.registerHandler(RECOVER_WRITE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+        handleRecoverWriteAck(msg, socket);
+    });
+    // %%% Message Handler - Recover %%%
 }
 
 void ClientSession::start() {

@@ -157,7 +157,8 @@ private:
     // %%% Merge %%%
 
     // %%% Recover %%%
-    void handle_recover_chunk_write(std::shared_ptr<tcp::socket> route_socket);
+    void handleRecoverWriteShard(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void handleRecoverWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
 public:
     void recoverStartWrite(Member& member, const std::string& filename);
     // %%% Recover %%%
