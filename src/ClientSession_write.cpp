@@ -150,7 +150,7 @@ void ClientSession::handleServerWriteAck(const DFSMessage& msg, std::shared_ptr<
     (void)socket;
 
     if (recover_write_) {
-        std::cerr << "Finished writing to replica." << std::endl;
+        std::cout << "Finished writing to replica." << std::endl;
         return;
     }
     
