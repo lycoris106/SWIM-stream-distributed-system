@@ -106,6 +106,32 @@ public:
         }
     }
 
+    void read_file_from_replica(const std::string& vm_name, const std::string& HyDFSfilename, const std::string& localfilename) {
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(vm_name, std::to_string(server_port_));
+        boost::asio::connect(socket_, endpoints);
+
+        send_read_from_replicat_message(vm_name, HyDFSfilename);
+        if (!wait_for_read_ack())
+            return;
+
+        std::ofstream file(localfilename, std::ios::binary);
+        if (!file) {
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
+            return;
+        }
+
+        std::cout << "Receiving file data from server..." << std::endl;
+        while (true) {
+            auto buffer = receive_chunk_message();
+            if (buffer.empty()) {
+                break;
+            }
+            process_chunk(buffer, file);
+            send_read_chunk_ack();
+        }
+    }
+
     void merge_file(const std::string& HyDFSfilename) {
         tcp::resolver resolver(io_context_);
         auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
@@ -187,7 +213,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_CREATE_ACK) {
-            std::cout << "File creation successful, server acknowledged." << std::endl;
+            std::cout << "File creation acknowledged by server." << std::endl;
             return message.success;
         } 
         else {
@@ -206,7 +232,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_APPEND_ACK) {
-            std::cout << "File append successful, server acknowledged." << std::endl;
+            std::cout << "File append acknowledged by server." << std::endl;
             return message.success;
         } 
         else {
@@ -252,7 +278,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_WRITE_ACK) {
-            std::cout << "File transmission successful, server acknowledged." << std::endl;
+            std::cout << "File write successful acknowledged by server." << std::endl;
         } else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
         }
@@ -260,6 +286,13 @@ private:
 
     void send_read_message(const std::string& file_path) {
         DFSMessage message(CLIENT_READ, file_path);
+        std::string serialized_message = serialize_message(message);
+        boost::asio::write(socket_, boost::asio::buffer(serialized_message));
+        std::cout << "File read request sent to server." << std::endl;
+    }
+
+    void send_read_from_replicat_message(const std::string& vm_name, const std::string& file_path) {
+        DFSMessage message(CLIENT_READ, file_path + " " + vm_name);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
         std::cout << "File read request sent to server." << std::endl;
@@ -274,7 +307,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_READ_ACK) {
-            std::cout << "File read successful, server acknowledged." << std::endl;
+            std::cout << "File read acknowledged by server." << std::endl;
             return message.success;
         } else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
@@ -359,7 +392,7 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_MULTI_APPEND_ACK) {
-            std::cout << "File append successful, server" << socket.remote_endpoint().address().to_string() << " acknowledged." << std::endl;
+            std::cout << "File append successful, server " << socket.remote_endpoint().address().to_string() << " acknowledged." << std::endl;
         } 
         else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;
@@ -410,6 +443,14 @@ private:
                     continue;
                 }
                 merge_file(HyDFSfilename);
+            }
+            else if (cmd == "getfromreplica") {
+                std::string vm_name, HyDFSfilename, localfilename;
+                if (!(iss >> vm_name >> HyDFSfilename >> localfilename)) {
+                    std::cerr << "Invalid arguments for getfromreplica command. Usage: getfromreplica <VMname> <HyDFSfilename> <localfilename>" << std::endl;
+                    continue;
+                }
+                read_file_from_replica(vm_name, HyDFSfilename, localfilename);
             }
             else if (cmd == "multiappend") {
                 std::string filename;

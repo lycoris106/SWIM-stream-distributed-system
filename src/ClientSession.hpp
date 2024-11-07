@@ -40,6 +40,7 @@ private:
     std::string multi_append_file_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> write_file_streams_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::string> read_file_paths_;
+    std::string read_endpoints_;
     int curret_read_shard_;
     std::ifstream read_file_stream_;
     int read_count_;

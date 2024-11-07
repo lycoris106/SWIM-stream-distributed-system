@@ -3,12 +3,18 @@
 // %%% Message Handler - Read %%%
 void ClientSession::handleClientRead(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
     (void)socket;
-    hydfs_file_name_ = msg.content;
+    tcp::resolver resolver(socket_->get_executor());
+    std::istringstream iss(msg.content);
+    iss >> hydfs_file_name_;
+    std::string vm_name;
+    if (iss >> vm_name) {
+        auto endpoints = resolver.resolve(vm_name, std::to_string(socket_->remote_endpoint().port()));
+        read_endpoints_ = endpoints.begin()->endpoint().address().to_string();
+    }
     std::vector<Member> route_members = get_route_members();
     auto& member = route_members[0];
     auto self(shared_from_this());
     std::shared_ptr<boost::asio::ip::tcp::socket> route_socket = std::make_shared<boost::asio::ip::tcp::socket>(socket_->get_executor());
-    tcp::resolver resolver(socket_->get_executor());
     auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
     boost::asio::async_connect(*route_socket, endpoints,
         [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
@@ -43,6 +49,9 @@ void ClientSession::handleServerReadAck(const DFSMessage& msg, std::shared_ptr<b
     auto self(shared_from_this());
     std::vector<Member> route_members = get_route_members();
     for (const auto& member : route_members) {
+        if (!read_endpoints_.empty() && member.endpoint.address().to_string() != read_endpoints_) {
+            continue;
+        }
         std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
         tcp::resolver resolver(socket_->get_executor());
         auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
@@ -97,7 +106,8 @@ void ClientSession::handleServerReadEnd(const DFSMessage& msg, std::shared_ptr<b
         read_version_ = return_version;
         latest_file_path_ = read_file_paths_[socket];
     }
-    if (++read_count_ == QUORUM) {
+    ++read_count_;
+    if (!read_endpoints_.empty() || read_count_ == QUORUM) {
         latest_file_stream_.open(latest_file_path_, std::ios::binary);
         handle_read_file_chunk_client();
     }
