@@ -116,22 +116,43 @@ public:
             return;
     }
 
-    void multi_append_file(const std::string& filename, std::vector<std::string> vm_names, std::vector<std::string> local_filenames) {
-        for (int i = 0; i < vm_names.size(); i++) {
+    void multi_append_file(const std::string& filename, const std::vector<std::string>& vm_names, const std::vector<std::string>& local_filenames) {
+        if (vm_names.size() != local_filenames.size()) {
+            std::cerr << "The number of VM names and local filenames must be the same." << std::endl;
+            return;
+        }
+
+        std::vector<std::thread> threads;
+
+        for (size_t i = 0; i < vm_names.size(); i++) {
             std::string vm_name = vm_names[i];
             std::string local_filename = local_filenames[i];
-            tcp::resolver resolver(io_context_);
-            auto endpoints = resolver.resolve(vm_name, std::to_string(server_port_));
-            std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
-            boost::asio::async_connect(*socket, endpoints,
-                [this, socket, filename, local_filename](const boost::system::error_code& ec, tcp::endpoint) {
-                    if (!ec) {
-                        send_multi_append_message(socket, filename, local_filename);
-                    } 
-                    else {
-                        std::cerr << "Error connecting to server: " << ec.message() << std::endl;
-                    }
-                });
+
+            threads.emplace_back([this, vm_name, local_filename, filename]() {
+                try {
+                    boost::asio::io_context io_context;
+                    tcp::resolver resolver(io_context);
+                    auto endpoints = resolver.resolve(vm_name, std::to_string(server_port_));
+                    tcp::socket socket(io_context);
+
+                    std::cout << "Resolving " << vm_name << "..." << std::endl;
+
+                    boost::asio::connect(socket, endpoints);
+
+                    std::cout << "Connected to " << socket.remote_endpoint() << std::endl;
+
+                    send_multi_append_message(socket, filename, local_filename);
+                } catch (const std::exception& e) {
+                    std::cerr << "Exception in thread: " << e.what() << std::endl;
+                }
+            });
+        }
+
+        // Join all threads
+        for (auto& thread : threads) {
+            if (thread.joinable()) {
+                thread.join();
+            }
         }
     }
 
@@ -322,30 +343,23 @@ private:
         }
     }
 
-    void send_multi_append_message(std::shared_ptr<tcp::socket> socket, const std::string& filename, const std::string& local_filename) {
+    void send_multi_append_message(tcp::socket& socket, const std::string& filename, const std::string& local_filename) {
         DFSMessage message(CLIENT_MULTI_APPEND, filename + " " + local_filename);
         std::string serialized_message = serialize_message(message);
-        boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
-            [this, socket, filename, local_filename](const boost::system::error_code& ec, std::size_t /*length*/) {
-                if (!ec) {
-                    wait_for_multi_append_ack(socket);
-                } 
-                else {
-                    std::cerr << "Error sending append message: " << ec.message() << std::endl;
-                }
-            });
+        boost::asio::write(socket, boost::asio::buffer(serialized_message));
+        wait_for_multi_append_ack(socket);
     }
 
-    void wait_for_multi_append_ack(std::shared_ptr<tcp::socket> socket) {
+    void wait_for_multi_append_ack(tcp::socket& socket) {
         boost::asio::streambuf buffer;
-        boost::asio::read_until(*socket, buffer, '\n');
+        boost::asio::read_until(socket, buffer, '\n');
         std::istream is(&buffer);
         std::string data;
         std::getline(is, data);
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_MULTI_APPEND_ACK) {
-            std::cout << "File append successful, server" << socket->remote_endpoint().address().to_string() << " acknowledged." << std::endl;
+            std::cout << "File append successful, server" << socket.remote_endpoint().address().to_string() << " acknowledged." << std::endl;
         } 
         else {
             std::cerr << "Failed to receive acknowledgment from server." << std::endl;

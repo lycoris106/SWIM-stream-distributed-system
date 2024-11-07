@@ -403,6 +403,7 @@ void ClientSession::send_client_write_ack() {
 void ClientSession::send_client_multi_append_ack() {
     DFSMessage message(CLIENT_MULTI_APPEND_ACK, "");
     std::string serialized_message = serialize_message(message);
+    serialized_message += '\n';
     auto self(shared_from_this());
     boost::asio::async_write(*socket_, boost::asio::buffer(serialized_message),
         [self](const boost::system::error_code& ec, std::size_t /*length*/) {
