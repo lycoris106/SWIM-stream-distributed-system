@@ -13,6 +13,7 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
     send_count_(0), 
     multi_append_(false),
     curret_read_shard_(0),
+    current_write_shard_(0),
     read_count_(0), 
     read_version_(0),
     merge_count_(0), 

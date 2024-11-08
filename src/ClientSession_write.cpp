@@ -423,7 +423,7 @@ void ClientSession::handleRecoverWriteStart(const DFSMessage& msg, std::shared_p
     (void)socket;
     std::cout << "Received recover write start" << std::endl;
     hydfs_file_name_ = msg.content.data(); // Remember file name
-    curret_read_shard_ = 0; // From shard 0
+    current_write_shard_ = 0; // From shard 0
     DFSMessage message(RECOVER_START_ACK, "");
     std::string serialized_message = serialize_message(message);
     serialized_message += '\n';
@@ -441,12 +441,18 @@ void ClientSession::handleRecoverStartAck(const DFSMessage& msg, std::shared_ptr
 void ClientSession::handleRecoverWriteShard(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
     (void)msg;
-    std::cout << "Received replica shard" << std::endl;
-    shard_name_ = hydfs_file_name_ + "_" + std::to_string(curret_read_shard_);
+    std::cout << "Received replica shard: " << std::to_string(current_write_shard_) << std::endl;
+    shard_name_ = hydfs_file_name_ + "_" + std::to_string(current_write_shard_);
+    current_write_shard_ += 1;
+    std::cout << "New shard count: " << std::to_string(current_write_shard_) << std::endl;
 
     write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
-    curret_read_shard_++;
     file_map_[hydfs_file_name_].shards.push_back({shard_name_, true});
+
+    DFSMessage message(RECOVER_WRITE_ACK, "");
+    std::string serialized_message = serialize_message(message);
+    boost::asio::write(*socket, boost::asio::buffer(serialized_message));
+    
     read_message();
     // write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
     // send_server_write_chunk_ack();

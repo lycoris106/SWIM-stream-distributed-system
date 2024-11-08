@@ -42,6 +42,7 @@ private:
     std::unordered_map<std::shared_ptr<tcp::socket>, std::string> read_file_paths_;
     std::string read_endpoints_;
     int curret_read_shard_;
+    int current_write_shard_;
     std::ifstream read_file_stream_;
     int read_count_;
     int read_version_;
@@ -163,7 +164,7 @@ private:
     void handleRecoverWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void handleRecoverWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
     void send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket);
-    
+
     void wait_for_server_sync(std::shared_ptr<tcp::socket> route_socket);
 public:
     void recoverStartWrite(Member& member, const std::string& filename);
