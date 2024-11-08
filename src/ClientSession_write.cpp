@@ -419,14 +419,14 @@ void ClientSession::send_client_multi_append_ack() {
 
 // %%% Recover %%%
 
-DFSMessage ClientSession::receiveSerializedMessage(tcp::socket& socket) {
+DFSMessage ClientSession::receiveSerializedMessage(std::shared_ptr<tcp::socket> socket) {
     // Read message size
     uint32_t message_size;
-    boost::asio::read(socket, boost::asio::buffer(&message_size, sizeof(message_size)));
+    boost::asio::read(*socket, boost::asio::buffer(&message_size, sizeof(message_size)));
 
     // Read the actual message
     std::vector<char> buffer(message_size);
-    boost::asio::read(socket, boost::asio::buffer(buffer));
+    boost::asio::read(*socket, boost::asio::buffer(buffer));
     
     return deserialize_message(std::string(buffer.begin(), buffer.end()));
 }
@@ -434,7 +434,7 @@ DFSMessage ClientSession::receiveSerializedMessage(tcp::socket& socket) {
 void ClientSession::receiveShard(std::shared_ptr<tcp::socket> socket) {
     try {
         while (true) {
-            DFSMessage message = receiveSerializedMessage(*socket);
+            DFSMessage message = receiveSerializedMessage(socket);
             
             if (message.type == RECOVER_SHARD_END) {
                 std::cout << "Completed receiving shard " << current_write_shard_ << std::endl;
@@ -466,7 +466,7 @@ void ClientSession::handleRecoverWriteStart(const DFSMessage& msg, std::shared_p
         current_write_shard_ = 0;
 
         // Send acknowledgment
-        sendSerializedMessage(DFSMessage(RECOVER_START_ACK, ""), *socket);
+        sendSerializedMessage(DFSMessage(RECOVER_START_ACK, ""), socket);
 
         // Receive all shards
         while (true) {
@@ -507,25 +507,17 @@ void ClientSession::handleRecoverStartAck(const DFSMessage& msg, std::shared_ptr
     
 }
 
-void ClientSession::send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket) {
-    DFSMessage message(RECOVER_WRITE_START, filename);
-    std::string serialized_message = serialize_message(message);
 
-    boost::asio::write(*route_socket, boost::asio::buffer(serialized_message));
-    wait_for_server_sync(route_socket);
-    
-}
-
-void ClientSession::sendSerializedMessage(const DFSMessage& msg, tcp::socket& socket) {
+void ClientSession::sendSerializedMessage(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     std::string serialized = serialize_message(msg);
     uint32_t size = serialized.size();
     
     // Send size then data
-    boost::asio::write(socket, boost::asio::buffer(&size, sizeof(size)));
-    boost::asio::write(socket, boost::asio::buffer(serialized));
+    boost::asio::write(*socket, boost::asio::buffer(&size, sizeof(size)));
+    boost::asio::write(*socket, boost::asio::buffer(serialized));
 }
 
-void ClientSession::sendShard(const std::string& filename, int shard_num, tcp::socket& socket) {
+void ClientSession::sendShard(const std::string& filename, int shard_num, std::shared_ptr<tcp::socket> socket) {
     std::string shard_path = filename + "_" + std::to_string(shard_num);
     std::ifstream file(shard_path, std::ios::binary);
     
@@ -546,6 +538,15 @@ void ClientSession::sendShard(const std::string& filename, int shard_num, tcp::s
     sendSerializedMessage(DFSMessage(RECOVER_SHARD_END, ""), socket);
 }
 
+void ClientSession::send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket) {
+    DFSMessage message(RECOVER_WRITE_START, filename);
+    std::string serialized_message = serialize_message(message);
+
+    boost::asio::write(*route_socket, boost::asio::buffer(serialized_message));
+    DFSMessage ack_message = receiveSerializedMessage(route_socket);
+    // wait_for_server_sync(route_socket);
+}
+
 void ClientSession::recoverStartWrite(Member& member, const std::string& filename) {
     // From handleClientWriteEnd()
     hydfs_file_name_ = filename;
@@ -555,8 +556,9 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
 
     try {
         // Connect to target member
-        tcp::socket route_socket(socket_->get_executor());
-        boost::asio::connect(route_socket, 
+        auto route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
+
+        boost::asio::connect(*route_socket, 
             tcp::resolver(socket_->get_executor()).resolve(
                 member.endpoint.address().to_string(), 
                 std::to_string(member.endpoint.port())
@@ -564,7 +566,7 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
         );
 
         // Send recovery start message
-        send_recover_start(filename, std::make_shared<tcp::socket>(std::move(route_socket)));
+        send_recover_start(filename, route_socket);
         
         // Send all available shards
         for (size_t shard_num = 0; 
