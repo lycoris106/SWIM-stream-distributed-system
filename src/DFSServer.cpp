@@ -129,7 +129,8 @@ private:
                         std::cout << sha1_value << ": " << key << std::endl;
                     }
                 }
-                else 
+                else
+                    std::cout << "Invalid command" << std::endl;
                 // Schedule the next read operation
                 read_input();
             } 
