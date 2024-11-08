@@ -52,7 +52,7 @@ private:
             if (!ec) {
                 std::make_shared<ClientSession>(socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
             }
-            std::cout << "Accepting new connection" << std::endl;
+            std::cout << std::endl << "Accepting new connection" << std::endl;
             start_accept();
         });
     }
@@ -154,6 +154,7 @@ private:
                 std::istream is(&input_buffer_);
                 std::string line;
                 std::getline(is, line);
+                std::string command = line.substr(0, line.find(" "));
                 if (line == "join" || line == "list_self" || line == "list_mem" || line == "list_suspected" ||
                     line == "enable_sus" || line == "disable_sus" || line == "status_sus" || line == "leave") {
                     swim_server_.process_input(line);
@@ -163,9 +164,50 @@ private:
                         std::cout << key << ": " << value.endpoint.address().to_string() << ":" << value.endpoint.port() << " (" << value.timestamp << ")" << std::endl;
                     }
                 }
+                else if (command == "ls") {
+                    std::string hydfs_file_name = line.substr(line.find(" ") + 1);
+                    unsigned int sha1_value = SHA1(hydfs_file_name);
+                    
+                    std::vector<Member> route_members;
+                    int route_count = 0;
+                    std::lock_guard<std::mutex> lock(map_mutex_);
+                    auto it = member_map_.upper_bound(sha1_value);
+
+                    // Select members with keys greater than the SHA1 value
+                    while (route_count < REPLICA && it != member_map_.end()) {
+                        route_members.push_back(it->second);
+                        ++it;
+                        ++route_count;
+                    }
+
+                    // Wrap around to the beginning of the map if needed
+                    if (route_count < REPLICA) {
+                        it = member_map_.begin();
+                        while (route_count < REPLICA && it != member_map_.end()) {
+                            route_members.push_back(it->second);
+                            ++it;
+                            ++route_count;
+                        }
+                    }
+
+                    for (const auto& member : route_members) {
+                        unsigned int hashed_value = SHA1(member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port()));
+                        std::cout << hashed_value << ": " << member.endpoint.address().to_string() << ":" << member.endpoint.port() << std::endl;
+                    }
+                }
+                else if (line == "store") {
+                    std::lock_guard<std::mutex> lock(file_map_mutex_);
+                    for (const auto& [key, value] : file_map_) {
+                        unsigned int sha1_value = SHA1(key);
+                        std::cout << sha1_value << ": " << key << std::endl;
+                    }
+                }
+                else
+                    std::cout << "Invalid command" << std::endl;
                 // Schedule the next read operation
                 read_input();
-            } else {
+            } 
+            else {
                 std::cerr << "Input read failed: " << ec.message() << std::endl;
             }
         });

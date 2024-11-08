@@ -3,7 +3,6 @@
 // %%% Message Handler - Merge %%%
 void ClientSession::handleClientMerge(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
-    std::cout << "Received merge request for file: " << msg.content << std::endl;
     hydfs_file_name_ = msg.content;
     std::vector<Member> route_members = get_route_members();
     auto self(shared_from_this());
@@ -26,7 +25,6 @@ void ClientSession::handleClientMerge(const DFSMessage& msg, std::shared_ptr<tcp
 
 void ClientSession::handleServerMergeVersion(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
-    std::cout << "Received merge version for " << msg.content << std::endl;
     hydfs_file_name_ = msg.content;
     // get latest shard version for specified file
     std::lock_guard<std::mutex> lock(file_map_mutex_);
@@ -34,6 +32,9 @@ void ClientSession::handleServerMergeVersion(const DFSMessage& msg, std::shared_
     for (const auto& shard : file_map_[hydfs_file_name_].shards) {
         if (shard.second) {
             version++;
+        }
+        else {
+            break;
         }
     }
     send_server_merge_version_ack(version);
@@ -49,19 +50,24 @@ void ClientSession::handleServerMergeVersionAck(const DFSMessage& msg, std::shar
         merge_master_ = member_map_[SHA1(socket->remote_endpoint().address().to_string() + ":" + std::to_string(socket->remote_endpoint().port()))];
     }
     if (merge_count_ == REPLICA) {
-        auto self(shared_from_this());
-        std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
-        tcp::resolver resolver(socket_->get_executor());
-        auto endpoints = resolver.resolve(merge_master_.endpoint.address().to_string(), std::to_string(merge_master_.endpoint.port()));
-        boost::asio::async_connect(*route_socket, endpoints,
-            [this, self, route_socket](const boost::system::error_code& ec, const boost::asio::ip::tcp::endpoint&) {
-                if (!ec) {
-                    send_server_merge_master(route_socket);
-                } 
-                else {
-                    std::cerr << "Error connecting to merge master: " << ec.message() << std::endl;
-                }
-            });
+        if (merge_version_ > 1) {
+            auto self(shared_from_this());
+            std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
+            tcp::resolver resolver(socket_->get_executor());
+            auto endpoints = resolver.resolve(merge_master_.endpoint.address().to_string(), std::to_string(merge_master_.endpoint.port()));
+            boost::asio::async_connect(*route_socket, endpoints,
+                [this, self, route_socket](const boost::system::error_code& ec, const boost::asio::ip::tcp::endpoint&) {
+                    if (!ec) {
+                        send_server_merge_master(route_socket);
+                    } 
+                    else {
+                        std::cerr << "Error connecting to merge master: " << ec.message() << std::endl;
+                    }
+                });
+        }
+        else {
+            send_client_merge_ack();
+        }
     }
 }
 
@@ -75,6 +81,7 @@ void ClientSession::handleServerMergeMaster(const DFSMessage& msg, std::shared_p
         }
     }
 
+    std::cout << "Current replica server has been assigned as merge master for file: " << hydfs_file_name_ << std::endl;
     int shard_num = file_map_[hydfs_file_name_].shards.size();
     std::string target_shard_path = file_map_[hydfs_file_name_].shards[0].first;
     for (int shard = 1; shard < shard_num; shard++) {
@@ -90,6 +97,7 @@ void ClientSession::handleServerMergeMaster(const DFSMessage& msg, std::shared_p
     
     file_map_[hydfs_file_name_].shards.clear();
     file_map_[hydfs_file_name_].shards.push_back(std::make_pair(target_shard_path, true));
+    std::cout << "Current master server has merged all shards for file: " << hydfs_file_name_ << std::endl;
 
     std::vector<Member> route_members = get_route_members();
     auto self(shared_from_this());
@@ -118,19 +126,24 @@ void ClientSession::handleServerMergeStart(const DFSMessage& msg, std::shared_pt
     shard_name_ = hydfs_file_name_ + "_" + std::to_string(file_map_[hydfs_file_name_].shards.size());
     shard_id_ = file_map_[hydfs_file_name_].shards.size();
     file_map_[hydfs_file_name_].shards.push_back({shard_name_, false});
-    if (std::filesystem::exists(shard_name_))    delete_file(shard_name_);
+    if (std::filesystem::exists(shard_name_)) {  
+        delete_file(shard_name_);
+        std::ofstream file(shard_name_, std::ios::binary);
+        file.close();
+    }
     send_server_merge_start_ack();
 }
 
 void ClientSession::handleServerMergeStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
-    std::lock_guard<std::mutex> lock(file_map_mutex_);
+    std::lock_guard<std::mutex> lock_file_map(file_map_mutex_);
     std::string write_path = file_map_[hydfs_file_name_].shards[0].first;
     std::ifstream file(write_path, std::ios::binary);
     if (!file) {
-        std::cerr << "Failed to open file: " << write_path << std::endl;
+        std::cerr << "Master failed to open merged file: " << write_path << std::endl;
         return;
     }
+    //std::lock_guard<std::mutex> lock_file_stream(merge_file_streams_mutex_);
     merge_file_streams_[socket] = std::move(file);
     handle_read_file_chunk_merge(socket);
 }
@@ -151,6 +164,7 @@ void ClientSession::handleServerMergeEnd(const DFSMessage& msg, std::shared_ptr<
     (void)socket;
     std::lock_guard<std::mutex> lock(file_map_mutex_);
     file_map_[hydfs_file_name_].shards[shard_id_].second = true;
+    std::cout << "Replica server finish merging file: " << hydfs_file_name_ << std::endl;
     send_server_merge_ack();
 }
 
@@ -167,6 +181,7 @@ void ClientSession::handleServerMergeAck(const DFSMessage& msg, std::shared_ptr<
 void ClientSession::handleServerMergeMasterAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
     (void)socket;
+    std::cout << "Merge all the replica servers for file: " << hydfs_file_name_ << std::endl;
     send_client_merge_ack();
 }
 // %%% Message Handler - Merge %%%
@@ -244,6 +259,7 @@ void ClientSession::send_server_merge_start_ack() {
 }
 
 void ClientSession::handle_read_file_chunk_merge(std::shared_ptr<tcp::socket> route_socket) {
+    //std::lock_guard<std::mutex> lock(merge_file_streams_mutex_);
     auto& file = merge_file_streams_[route_socket];
     std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
     if (!buffer.empty()) {
@@ -324,7 +340,7 @@ void ClientSession::send_server_merge_master_ack() {
 }
 
 void ClientSession::send_client_merge_ack() {
-    DFSMessage message(CLIENT_MERGE_ACK, "");
+    DFSMessage message(CLIENT_MERGE_ACK, "", true);
     std::string serialized_message = serialize_message(message);
     serialized_message += '\n';
     auto self(shared_from_this());

@@ -73,6 +73,7 @@ void ClientSession::handleServerReadAck(const DFSMessage& msg, std::shared_ptr<b
 
 void ClientSession::handleServerReadStart(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
     (void)socket;
+    std::cout << "Receive request to read file: " << msg.content << std::endl;
     hydfs_file_name_ = msg.content;
     curret_read_shard_ = 0;
     // open corresponding shard file
@@ -84,12 +85,14 @@ void ClientSession::handleServerReadStart(const DFSMessage& msg, std::shared_ptr
         // open shard file
         read_file_stream_.open(shard_path, std::ios::binary);
         handle_read_file_chunk_read();
-    } else {
+    } 
+    else {
         send_server_read_end();
     }
 }
 
 void ClientSession::handleServerReadChunk(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
+    //std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
     std::string write_path = read_file_paths_[socket];
     write_file_chunk(write_path, msg.content.data(), msg.content.size());
     send_server_read_chunk_ack(socket);
@@ -106,11 +109,21 @@ void ClientSession::handleServerReadEnd(const DFSMessage& msg, std::shared_ptr<b
     std::lock_guard<std::mutex> lock(read_count_mutex_);
     int return_version = std::stoi(msg.content);
     if (return_version > read_version_) {
+        //std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
         read_version_ = return_version;
         latest_file_path_ = read_file_paths_[socket];
     }
+    std::cout << "Read from replica server " << socket->remote_endpoint().address().to_string() << " completed." << std::endl;
     ++read_count_;
     if (!read_endpoints_.empty() || read_count_ == QUORUM) {
+        if (!std::filesystem::exists(latest_file_path_)) {
+            std::ofstream file(latest_file_path_, std::ios::binary);
+            if (!file) {
+                std::cerr << "Coordinator failed to open temporary file: " << latest_file_path_ << std::endl;
+                return;
+            }
+            file.close();
+        }
         latest_file_stream_.open(latest_file_path_, std::ios::binary);
         handle_read_file_chunk_client();
     }
@@ -198,7 +211,9 @@ void ClientSession::handle_read_file_chunk_read() {
             read_file_stream_.close();
             read_file_stream_.open(shard_path, std::ios::binary);
             handle_read_file_chunk_read();
-        } else {
+        } 
+        else {
+            std::cout << "Read all the complete shards for file: " << hydfs_file_name_ << std::endl;
             send_server_read_end();
         }
     }
@@ -248,7 +263,13 @@ void ClientSession::send_server_read_end() {
 
 void ClientSession::handle_read_file_chunk_client() {
     std::vector<char> buffer = read_file_chunk(latest_file_stream_, CHUNK_SIZE);
-    send_client_read_length(socket_, buffer);
+    //send_client_read_length(socket_, buffer);
+    if (!buffer.empty()) {
+        send_client_read_chunk(socket_, buffer);
+    } 
+    else {
+        send_client_read_end(socket_);
+    }
     if (buffer.empty())
         delete_file(latest_file_path_);
 }
@@ -284,6 +305,7 @@ void ClientSession::send_client_read_length(std::shared_ptr<tcp::socket> socket,
 void ClientSession::send_client_read_chunk(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer) {
     DFSMessage message(CLIENT_READ_CHUNK, std::string(buffer.data(), buffer.size()));
     std::string serialized_message = serialize_message(message);
+    serialized_message += '#';
     auto self(shared_from_this());
     boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
         [this, self, socket](const boost::system::error_code& ec, std::size_t /*length*/) {
@@ -299,6 +321,7 @@ void ClientSession::send_client_read_chunk(std::shared_ptr<tcp::socket> socket, 
 void ClientSession::send_client_read_end(std::shared_ptr<tcp::socket> socket) {
     DFSMessage message(CLIENT_READ_END, "");
     std::string serialized_message = serialize_message(message);
+    serialized_message += '#';
     auto self(shared_from_this());
     boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
         [self](const boost::system::error_code& ec, std::size_t /*length*/) {

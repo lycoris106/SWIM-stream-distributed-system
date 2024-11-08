@@ -177,7 +177,8 @@ void ClientSession::read_message() {
                 }
                 
                 process_message(request.c_str(), request.size(), socket_);
-            } else {
+            } 
+            else {
                 std::cerr << "Error reading from client: " << ec.message() << std::endl;
             }
         }
@@ -186,12 +187,8 @@ void ClientSession::read_message() {
 
 void ClientSession::process_message(const char* data, std::size_t length, std::shared_ptr<tcp::socket> socket) {
     std::string serialized_data(data, length);
-    std::istringstream iss(serialized_data);
-    boost::archive::text_iarchive ia(iss);
-    DFSMessage message;
-    ia >> message;
-    std::cout << "Received message of type: " << get_message_type(message.type) << std::endl;
-    std::cout << "Received data: " << message.content << std::endl;
+    DFSMessage message = deserialize_message(serialized_data);
+    std::cout << "Received message: " << message.content << ", type: " << get_message_type(message.type) << std::endl;
     dispatcher_.dispatch(message, socket);
 }
 

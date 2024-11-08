@@ -7,6 +7,7 @@
 
 #define COORDINATOR_IP "localhost"
 #define COORDINATOR_PORT 4321
+#define CACHE_SIZE 3
 
 using boost::asio::ip::tcp;
 
@@ -27,6 +28,11 @@ public:
             return;
         }
 
+        if (cache_map_.find(HyDFSfilename) != cache_map_.end()) {
+            cache_time_map_.erase(cache_map_[HyDFSfilename].second);
+            cache_map_.erase(HyDFSfilename);
+        }
+
         tcp::resolver resolver(io_context_);
         auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
         boost::asio::connect(socket_, endpoints);
@@ -45,7 +51,6 @@ public:
             }
         }
 
-        std::cout << "Sending end message to server..." << std::endl;
         send_end_message();
         wait_for_write_ack();
     }
@@ -55,6 +60,11 @@ public:
         if (!file) {
             std::cerr << "Failed to open file: " << localfilename << std::endl;
             return;
+        }
+
+        if (cache_map_.find(HyDFSfilename) != cache_map_.end()) {
+            cache_time_map_.erase(cache_map_[HyDFSfilename].second);
+            cache_map_.erase(HyDFSfilename);
         }
 
         tcp::resolver resolver(io_context_);
@@ -85,24 +95,52 @@ public:
         auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
         boost::asio::connect(socket_, endpoints);
 
-        send_read_message(HyDFSfilename);
-        if (!wait_for_read_ack())
-            return;
+        if (cache_map_.find(HyDFSfilename) != cache_map_.end()) {
+            std::cout << "Cache hit." << std::endl;
+            std::string cached_content = cache_map_[HyDFSfilename].first;
 
-        std::ofstream file(localfilename, std::ios::binary);
-        if (!file) {
-            std::cerr << "Failed to open file: " << localfilename << std::endl;
-            return;
-        }
-
-        std::cout << "Receiving file data from server..." << std::endl;
-        while (true) {
-            auto buffer = receive_chunk_message();
-            if (buffer.empty()) {
-                break;
+            std::ofstream file(localfilename, std::ios::binary);
+            if (!file) {
+                std::cerr << "Failed to open file: " << localfilename << std::endl;
+                return;
             }
-            process_chunk(buffer, file);
-            send_read_chunk_ack();
+
+            file.write(cached_content.c_str(), cached_content.size());
+            std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
+        }
+        else {
+            send_read_message(HyDFSfilename);
+            if (!wait_for_read_ack()) {
+                std::cout << HyDFSfilename << " does not exist on the server." << std::endl;
+                return;
+            }
+
+            std::ofstream file(localfilename, std::ios::binary);
+            if (!file) {
+                std::cerr << "Failed to open file: " << localfilename << std::endl;
+                return;
+            }
+
+            std::cout << "Receiving file data from server..." << std::endl;
+            std::time_t current_time = std::time(nullptr);
+            cache_map_[HyDFSfilename] = std::make_pair("", current_time);
+            cache_time_map_[current_time] = HyDFSfilename;
+            while (true) {
+                auto buffer = receive_chunk_message();
+                if (buffer.empty()) {
+                    break;
+                }
+                cache_map_[HyDFSfilename].first += std::string(buffer.begin(), buffer.end());
+                process_chunk(buffer, file);
+                send_read_chunk_ack();
+            }
+            std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
+
+            if (cache_map_.size() > CACHE_SIZE) {
+                std::string oldest_filename = cache_time_map_.begin()->second;
+                cache_map_.erase(oldest_filename);
+                cache_time_map_.erase(cache_time_map_.begin());
+            }
         }
     }
 
@@ -130,6 +168,7 @@ public:
             process_chunk(buffer, file);
             send_read_chunk_ack();
         }
+        std::cout << "Get " << HyDFSfilename << "to " << localfilename << " successfully" << std::endl;
     }
 
     void merge_file(const std::string& HyDFSfilename) {
@@ -138,14 +177,21 @@ public:
         boost::asio::connect(socket_, endpoints);
 
         send_merge_message(HyDFSfilename);
-        if (!wait_for_merge_ack())
-            return;
+        if (wait_for_merge_ack())
+            std::cout << "Merge successful." << std::endl;
+        else
+            std::cerr << "Merge failed." << std::endl;
     }
 
     void multi_append_file(const std::string& filename, const std::vector<std::string>& vm_names, const std::vector<std::string>& local_filenames) {
         if (vm_names.size() != local_filenames.size()) {
             std::cerr << "The number of VM names and local filenames must be the same." << std::endl;
             return;
+        }
+
+        if (cache_map_.find(filename) != cache_map_.end()) {
+            cache_time_map_.erase(cache_map_[filename].second);
+            cache_map_.erase(filename);
         }
 
         std::vector<std::thread> threads;
@@ -187,7 +233,8 @@ private:
     tcp::socket socket_;
     std::string server_ip_;
     unsigned short server_port_;
-
+    std::unordered_map<std::string, std::pair<std::string, std::time_t>> cache_map_;
+    std::map<std::time_t, std::string> cache_time_map_;
 
     void send_create_message(const std::string& file_path) {
         DFSMessage message(CLIENT_CREATE, file_path);
@@ -278,9 +325,9 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_WRITE_ACK) {
-            std::cout << "File write successful acknowledged by server." << std::endl;
+            std::cout << "File write successfully" << std::endl;
         } else {
-            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            std::cerr << "Failed to receive write acknowledgment from server." << std::endl;
         }
     }
 
@@ -288,14 +335,12 @@ private:
         DFSMessage message(CLIENT_READ, file_path);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
-        std::cout << "File read request sent to server." << std::endl;
     }
 
     void send_read_from_replicat_message(const std::string& vm_name, const std::string& file_path) {
         DFSMessage message(CLIENT_READ, file_path + " " + vm_name);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
-        std::cout << "File read request sent to server." << std::endl;
     }
 
     bool wait_for_read_ack() {
@@ -310,29 +355,33 @@ private:
             std::cout << "File read acknowledged by server." << std::endl;
             return message.success;
         } else {
-            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            std::cerr << "Failed to receive read acknowledgment from server." << std::endl;
             return false;
         }
     }
 
     std::vector<char> receive_chunk_message() {
         // Read the prefix length
-        uint32_t length;
-        boost::asio::read(socket_, boost::asio::buffer(&length, sizeof(length)));
+        // uint32_t length;
+        // boost::asio::read(socket_, boost::asio::buffer(&length, sizeof(length)));
 
         boost::asio::streambuf buffer;
-        boost::asio::read(socket_, buffer, boost::asio::transfer_exactly(ntohl(length)));
+        // boost::asio::read(socket_, buffer, boost::asio::transfer_exactly(ntohl(length)));
+        // std::istream is(&buffer);
+        // std::string data(length, '\0');
+        // is.read(&data[0], length);
+        boost::asio::read_until(socket_, buffer, '#');
         std::istream is(&buffer);
-        std::string data(length, '\0');
-        is.read(&data[0], length);
+        std::string data;
+        std::getline(is, data, '#');
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_READ_CHUNK) {
-            std::cout << "Received chunk of size: " << message.content.size() << std::endl;
+            //std::cout << "Received chunk of size: " << message.content.size() << std::endl;
             return std::vector<char>(message.content.begin(), message.content.end());
         }
         else if (message.type == CLIENT_READ_END) {
-            std::cout << "Received end message from server." << std::endl;
+            //std::cout << "Received end message from server." << std::endl;
             return {};
         }
         else {
@@ -343,7 +392,7 @@ private:
 
     void process_chunk(const std::vector<char>& buffer, std::ofstream& file) {
         file.write(buffer.data(), buffer.size());
-        std::cout << "Processed chunk of size: " << buffer.size() << std::endl;
+        //std::cout << "Processed chunk of size: " << buffer.size() << std::endl;
     }
 
     void send_read_chunk_ack() {
@@ -356,7 +405,6 @@ private:
         DFSMessage message(CLIENT_MERGE, file_path);
         std::string serialized_message = serialize_message(message);
         boost::asio::write(socket_, boost::asio::buffer(serialized_message));
-        std::cout << "File merge request sent to server." << std::endl;
     }
 
     bool wait_for_merge_ack() {
@@ -368,10 +416,9 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_MERGE_ACK) {
-            std::cout << "File merge successful, server acknowledged." << std::endl;
             return message.success;
         } else {
-            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            std::cerr << "Failed to receive merge acknowledgment from server." << std::endl;
             return false;
         }
     }
@@ -395,7 +442,7 @@ private:
             std::cout << "File append successful, server " << socket.remote_endpoint().address().to_string() << " acknowledged." << std::endl;
         } 
         else {
-            std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            std::cerr << "Failed to receive multiappend acknowledgment from server." << std::endl;
         }
     }
 
