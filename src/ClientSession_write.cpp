@@ -426,6 +426,7 @@ void ClientSession::handleRecoverWriteStart(const DFSMessage& msg, std::shared_p
     curret_read_shard_ = 0; // From shard 0
     DFSMessage message(RECOVER_START_ACK, "");
     std::string serialized_message = serialize_message(message);
+    serialized_message += '\n';
     boost::asio::write(*socket, boost::asio::buffer(serialized_message));
     read_message();
 }
@@ -472,7 +473,7 @@ void ClientSession::send_recover_start(const std::string& filename, std::shared_
     std::string serialized_message = serialize_message(message);
 
     boost::asio::write(*route_socket, boost::asio::buffer(serialized_message));
-    wait_for_server(route_socket);
+    wait_for_server_sync(route_socket);
     
 }
 
@@ -514,7 +515,7 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
             std::string serialized_message = serialize_message(message);
 
             boost::asio::write(*route_socket, boost::asio::buffer(serialized_message));
-            wait_for_server(route_socket);
+            wait_for_server_sync(route_socket);
             ++current_shard;
         } 
 

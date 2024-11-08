@@ -249,3 +249,31 @@ void ClientSession::wait_for_server(std::shared_ptr<tcp::socket> route_socket) {
         }
     );
 }
+
+void ClientSession::wait_for_server_sync(std::shared_ptr<tcp::socket> route_socket) {
+    std::shared_ptr<boost::asio::streambuf> streambuf = std::make_shared<boost::asio::streambuf>();
+    try {
+        std::size_t bytes_transferred = boost::asio::read(*route_socket, *streambuf, boost::asio::transfer_at_least(1));
+
+        // Create an input stream from the buffer for easier extraction
+        std::istream is(streambuf.get());
+        if (!is) {
+            std::cerr << "Error: input stream is not in a good state." << std::endl;
+            return;
+        }
+
+        // Read the data into a string
+        std::string request(bytes_transferred, '\0');
+        is.read(&request[0], bytes_transferred);
+        if (is.fail()) {
+            std::cerr << "Error: failed to read from input stream." << std::endl;
+            return;
+        }
+
+        // Process the received message
+        process_message(request.c_str(), request.size(), route_socket);
+    }
+    catch (const boost::system::system_error& e) {
+        std::cerr << "Error reading from server: " << e.what() << std::endl;
+    }
+}
