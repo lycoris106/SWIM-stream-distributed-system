@@ -141,15 +141,15 @@ ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_m
     dispatcher_.registerHandler(RECOVER_START_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
         handleRecoverStartAck(msg, socket);
     });
-    dispatcher_.registerHandler(RECOVER_WRITE_SHARD, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-        handleRecoverWriteShard(msg, socket);
-    });
-    dispatcher_.registerHandler(RECOVER_WRITE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-        handleRecoverWriteAck(msg, socket);
-    });
-    dispatcher_.registerHandler(RECOVER_WRITE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-        handleRecoverWriteEnd(msg, socket);
-    });
+    // dispatcher_.registerHandler(RECOVER_WRITE_SHARD, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    //     handleRecoverWriteShard(msg, socket);
+    // });
+    // dispatcher_.registerHandler(RECOVER_WRITE_ACK, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    //     handleRecoverWriteAck(msg, socket);
+    // });
+    // dispatcher_.registerHandler(RECOVER_WRITE_END, [this](const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
+    //     handleRecoverWriteEnd(msg, socket);
+    // });
     
     // %%% Message Handler - Recover %%%
 }

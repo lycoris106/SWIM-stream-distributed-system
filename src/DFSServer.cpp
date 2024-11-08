@@ -74,6 +74,7 @@ private:
         unsigned int failed_hash = SHA1(member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port()));
 
         std::lock_guard<std::mutex> lock(map_mutex_);
+        std::lock_guard<std::mutex> lock2(file_map_mutex_);
 
         unsigned int ori_pred_hash = get_predecessor_hash(local_hash_);
         unsigned int ori_succ_hash = get_successor_hash(local_hash_);

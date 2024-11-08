@@ -158,14 +158,17 @@ private:
     // %%% Merge %%%
 
     // %%% Recover %%%
-    void handleRecoverWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
-    void handleRecoverStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
-    void handleRecoverWriteShard(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
-    void handleRecoverWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
-    void handleRecoverWriteEnd(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
-    void send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket);
-
     void wait_for_server_sync(std::shared_ptr<tcp::socket> route_socket);
+
+    DFSMessage receiveSerializedMessage(tcp::socket& socket);
+    void receiveShard(std::shared_ptr<tcp::socket> socket);
+    void writeShardChunk(const DFSMessage& msg);
+    void handleRecoverWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+
+    void handleRecoverStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket);
+    void send_recover_start(const std::string& filename, std::shared_ptr<tcp::socket> route_socket);
+    void sendSerializedMessage(const DFSMessage& msg, tcp::socket& socket);
+    void sendShard(const std::string& filename, int shard_num, tcp::socket& socket);
 public:
     void recoverStartWrite(Member& member, const std::string& filename);
     // %%% Recover %%%
