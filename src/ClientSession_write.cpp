@@ -420,7 +420,6 @@ void ClientSession::send_client_multi_append_ack() {
 // %%% Recover %%%
 
 void ClientSession::handleRecoverWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
-    (void)socket;
     std::cout << "Received recover write start" << std::endl;
     hydfs_file_name_ = msg.content.data(); // Remember file name
     current_write_shard_ = 0; // From shard 0
@@ -444,7 +443,7 @@ void ClientSession::handleRecoverWriteShard(const DFSMessage& msg, std::shared_p
     std::cout << "Received replica shard: " << std::to_string(current_write_shard_) << std::endl;
     shard_name_ = hydfs_file_name_ + "_" + std::to_string(current_write_shard_);
     current_write_shard_ += 1;
-    std::cout << "New shard count: " << std::to_string(current_write_shard_) << std::endl;
+    // std::cout << "Shard count updated to: " << std::to_string(current_write_shard_) << std::endl;
 
     write_file_chunk(shard_name_, msg.content.data(), msg.content.size());
     file_map_[hydfs_file_name_].shards.push_back({shard_name_, true});
@@ -495,6 +494,8 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
     auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
     try {
         boost::asio::connect(*route_socket, endpoints);
+        send_recover_start(filename, route_socket);
+        std::cout << "Start sending shards..." << std::endl;
 
         int current_shard = 0;
         while (current_shard < file_map_[filename].shards.size() && file_map_[filename].shards[current_shard].second) {
@@ -506,10 +507,7 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
                 std::cerr << "Failed to open shard file: " << shard_path << std::endl;
                 return;
             }
-
-            send_recover_start(filename, route_socket);
-
-            std::cout << "Start sending shard..." << std::endl;
+            
 
             std::vector<char> buffer = read_file_chunk(read_file_stream, RECOVER_CHUNK);
             if (buffer.empty()) {

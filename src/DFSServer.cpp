@@ -144,21 +144,6 @@ private:
         std::make_shared<ClientSession>(socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->recoverStartWrite(dest_member, filename);
     }
 
-    // void merge_local(const std::string& filename) {
-    //     // std::lock_guard<std::mutex> lock(file_map_mutex_);
-    //     int curret_shard = 0;
-    //     std::string output_path = filename;
-    //     std::ofstream output_stream(output_path, std::ios::binary | std::ios::trunc);
-    //     while (curret_shard < file_map_[filename].shards.size() && file_map_[filename].shards[curret_shard].second) {
-    //         std::string shard_path = filename + "_" + std::to_string(curret_shard);
-    //         std::ifstream read_file_stream_.open(shard_path, std::ios::binary);
-
-    //     }
-            
-
-    //     std::cout << "Merged local file before replicating."
-    // }
-
 
     void read_input() {
     boost::asio::async_read_until(input_stream_, input_buffer_, '\n',
