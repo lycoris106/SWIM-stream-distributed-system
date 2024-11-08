@@ -39,7 +39,9 @@ private:
     bool multi_append_;
     std::string multi_append_file_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> write_file_streams_;
+    std::mutex write_file_streams_mutex_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::string> read_file_paths_;
+    std::mutex read_file_paths_mutex_;
     std::string read_endpoints_;
     int curret_read_shard_;
     std::ifstream read_file_stream_;
@@ -55,6 +57,7 @@ private:
     int merge_master_count_;
     std::mutex merge_master_mutex_;
     std::unordered_map<std::shared_ptr<tcp::socket>, std::ifstream> merge_file_streams_;
+    std::mutex merge_file_streams_mutex_;
 
     void read_message() ;
     void process_message(const char* data, std::size_t length, std::shared_ptr<tcp::socket> socket);

@@ -3,7 +3,6 @@
 // %%% Message Handler - Write %%%
 void ClientSession::handleClientCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
-    std::cout << "Received create request for file: " << msg.content << std::endl;
     hydfs_file_name_ = msg.content;
     std::vector<Member> route_members = get_route_members();
     auto& member = route_members[0];
@@ -97,7 +96,6 @@ void ClientSession::handleClientMultiAppend(const DFSMessage& msg, std::shared_p
 
 void ClientSession::handleServerCreate(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
-    std::cout << "Handle server create" << std::endl;
     hydfs_file_name_ = msg.content;
     std::lock_guard<std::mutex> lock(file_map_mutex_);
     bool success = file_map_.find(hydfs_file_name_) == file_map_.end();
@@ -124,12 +122,17 @@ void ClientSession::handleServerAppendAck(const DFSMessage& msg, std::shared_ptr
 
 void ClientSession::handleServerWriteStart(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
+    std::cout << "Receive request to write file: " << msg.content << std::endl;
     hydfs_file_name_ = msg.content;
     std::lock_guard<std::mutex> lock(file_map_mutex_);
     shard_name_ = hydfs_file_name_ + "_" + std::to_string(file_map_[hydfs_file_name_].shards.size());
     shard_id_ = file_map_[hydfs_file_name_].shards.size();
     file_map_[hydfs_file_name_].shards.push_back({shard_name_, false});
-    if (std::filesystem::exists(shard_name_))    delete_file(shard_name_);
+    if (std::filesystem::exists(shard_name_)) {  
+        delete_file(shard_name_);
+        std::ofstream file(shard_name_, std::ios::binary);
+        file.close();
+    }
     send_server_write_start_ack();
 }
 
@@ -137,11 +140,20 @@ void ClientSession::handleServerWriteStartAck(const DFSMessage& msg, std::shared
     (void)msg;
     std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();
     if (multi_append_) write_path = multi_append_file_;
+    if (!std::filesystem::exists(write_path)) {
+        std::ofstream file(write_path, std::ios::binary);
+        if (!file) {
+            std::cerr << "Coordinator failed to open temporary file: " << write_path << std::endl;
+            return;
+        }
+        file.close();
+    }
     std::ifstream file(write_path, std::ios::binary);
     if (!file) {
-        std::cerr << "Failed to open file: " << write_path << std::endl;
+        std::cerr << "Coordinator failed to open temporary file: " << write_path << std::endl;
         return;
     }
+    std::lock_guard<std::mutex> lock(write_file_streams_mutex_);
     write_file_streams_[socket] = std::move(file);
     handle_read_file_chunk_write(socket);
 }
@@ -162,6 +174,7 @@ void ClientSession::handleServerWriteEnd(const DFSMessage& msg, std::shared_ptr<
     (void)socket;
     std::lock_guard<std::mutex> lock(file_map_mutex_);
     file_map_[hydfs_file_name_].shards[shard_id_].second = true;
+    std::cout << "Replica server finish writing shard: " << shard_name_ << std::endl;
     send_server_write_ack();
 }
 
@@ -187,7 +200,6 @@ void ClientSession::send_server_create(std::shared_ptr<tcp::socket> route_socket
     boost::asio::async_write(*route_socket, boost::asio::buffer(serialized_create_message),
         [this, self, route_socket](const boost::system::error_code& ec, std::size_t /*length*/) {
             if (!ec) {
-                std::cout << "Start waiting for ack" << std::endl;
                 wait_for_server(route_socket);
             } 
             else {
@@ -312,6 +324,7 @@ void ClientSession::send_server_write_start_ack() {
 }
 
 void ClientSession::handle_read_file_chunk_write(std::shared_ptr<tcp::socket> route_socket) {
+    std::lock_guard<std::mutex> lock(write_file_streams_mutex_);
     std::ifstream& file = write_file_streams_[route_socket];
     std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
     if (!buffer.empty()) {
@@ -388,7 +401,6 @@ void ClientSession::send_server_write_ack() {
 }
 
 void ClientSession::send_client_write_ack() {
-    std::cout << "Sending write acknowledgment to client..." << std::endl;
     DFSMessage message(CLIENT_WRITE_ACK, "");
     std::string serialized_message = serialize_message(message);
     serialized_message += '\n';

@@ -9,8 +9,8 @@
 #include <filesystem>
 
 #define DFS_PORT 4950
-#define CHUNK_SIZE 2
-//#define CHUNK_SIZE 32 * 1024
+// #define CHUNK_SIZE 2
+#define CHUNK_SIZE 32 * 1024
 
 struct FileInfo {
     std::vector<std::pair<std::string, bool>> shards;
