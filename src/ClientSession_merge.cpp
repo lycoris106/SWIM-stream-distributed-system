@@ -340,7 +340,7 @@ void ClientSession::send_server_merge_master_ack() {
 }
 
 void ClientSession::send_client_merge_ack() {
-    DFSMessage message(CLIENT_MERGE_ACK, "");
+    DFSMessage message(CLIENT_MERGE_ACK, "", true);
     std::string serialized_message = serialize_message(message);
     serialized_message += '\n';
     auto self(shared_from_this());

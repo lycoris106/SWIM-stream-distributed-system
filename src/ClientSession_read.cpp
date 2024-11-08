@@ -263,7 +263,13 @@ void ClientSession::send_server_read_end() {
 
 void ClientSession::handle_read_file_chunk_client() {
     std::vector<char> buffer = read_file_chunk(latest_file_stream_, CHUNK_SIZE);
-    send_client_read_length(socket_, buffer);
+    //send_client_read_length(socket_, buffer);
+    if (!buffer.empty()) {
+        send_client_read_chunk(socket_, buffer);
+    } 
+    else {
+        send_client_read_end(socket_);
+    }
     if (buffer.empty())
         delete_file(latest_file_path_);
 }
@@ -299,6 +305,7 @@ void ClientSession::send_client_read_length(std::shared_ptr<tcp::socket> socket,
 void ClientSession::send_client_read_chunk(std::shared_ptr<tcp::socket> socket, std::vector<char> buffer) {
     DFSMessage message(CLIENT_READ_CHUNK, std::string(buffer.data(), buffer.size()));
     std::string serialized_message = serialize_message(message);
+    serialized_message += '#';
     auto self(shared_from_this());
     boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
         [this, self, socket](const boost::system::error_code& ec, std::size_t /*length*/) {

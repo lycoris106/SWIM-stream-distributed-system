@@ -168,7 +168,7 @@ public:
             process_chunk(buffer, file);
             send_read_chunk_ack();
         }
-        std::cout << "Get " << HyDFSfilename << "to " << localfilename << "successfully" << std::endl;
+        std::cout << "Get " << HyDFSfilename << "to " << localfilename << " successfully" << std::endl;
     }
 
     void merge_file(const std::string& HyDFSfilename) {
@@ -234,7 +234,7 @@ private:
     std::string server_ip_;
     unsigned short server_port_;
     std::unordered_map<std::string, std::pair<std::string, std::time_t>> cache_map_;
-    std::unordered_map<std::time_t, std::string> cache_time_map_;
+    std::map<std::time_t, std::string> cache_time_map_;
 
     void send_create_message(const std::string& file_path) {
         DFSMessage message(CLIENT_CREATE, file_path);
@@ -362,14 +362,18 @@ private:
 
     std::vector<char> receive_chunk_message() {
         // Read the prefix length
-        uint32_t length;
-        boost::asio::read(socket_, boost::asio::buffer(&length, sizeof(length)));
+        // uint32_t length;
+        // boost::asio::read(socket_, boost::asio::buffer(&length, sizeof(length)));
 
         boost::asio::streambuf buffer;
-        boost::asio::read(socket_, buffer, boost::asio::transfer_exactly(ntohl(length)));
+        // boost::asio::read(socket_, buffer, boost::asio::transfer_exactly(ntohl(length)));
+        // std::istream is(&buffer);
+        // std::string data(length, '\0');
+        // is.read(&data[0], length);
+        boost::asio::read_until(socket_, buffer, '#');
         std::istream is(&buffer);
-        std::string data(length, '\0');
-        is.read(&data[0], length);
+        std::string data;
+        std::getline(is, data, '#');
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_READ_CHUNK) {
