@@ -143,7 +143,7 @@ void ClientSession::handleServerMergeStartAck(const DFSMessage& msg, std::shared
         std::cerr << "Master failed to open merged file: " << write_path << std::endl;
         return;
     }
-    std::lock_guard<std::mutex> lock_file_stream(merge_file_streams_mutex_);
+    //std::lock_guard<std::mutex> lock_file_stream(merge_file_streams_mutex_);
     merge_file_streams_[socket] = std::move(file);
     handle_read_file_chunk_merge(socket);
 }
@@ -259,7 +259,7 @@ void ClientSession::send_server_merge_start_ack() {
 }
 
 void ClientSession::handle_read_file_chunk_merge(std::shared_ptr<tcp::socket> route_socket) {
-    std::lock_guard<std::mutex> lock(merge_file_streams_mutex_);
+    //std::lock_guard<std::mutex> lock(merge_file_streams_mutex_);
     auto& file = merge_file_streams_[route_socket];
     std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
     if (!buffer.empty()) {

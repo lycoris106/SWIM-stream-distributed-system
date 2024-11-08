@@ -153,7 +153,7 @@ void ClientSession::handleServerWriteStartAck(const DFSMessage& msg, std::shared
         std::cerr << "Coordinator failed to open temporary file: " << write_path << std::endl;
         return;
     }
-    std::lock_guard<std::mutex> lock(write_file_streams_mutex_);
+    //std::lock_guard<std::mutex> lock(write_file_streams_mutex_);
     write_file_streams_[socket] = std::move(file);
     handle_read_file_chunk_write(socket);
 }
@@ -324,7 +324,7 @@ void ClientSession::send_server_write_start_ack() {
 }
 
 void ClientSession::handle_read_file_chunk_write(std::shared_ptr<tcp::socket> route_socket) {
-    std::lock_guard<std::mutex> lock(write_file_streams_mutex_);
+    //std::lock_guard<std::mutex> lock(write_file_streams_mutex_);
     std::ifstream& file = write_file_streams_[route_socket];
     std::vector<char> buffer = read_file_chunk(file, CHUNK_SIZE);
     if (!buffer.empty()) {

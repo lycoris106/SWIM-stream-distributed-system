@@ -164,10 +164,7 @@ void ClientSession::read_message() {
 
 void ClientSession::process_message(const char* data, std::size_t length, std::shared_ptr<tcp::socket> socket) {
     std::string serialized_data(data, length);
-    std::istringstream iss(serialized_data);
-    boost::archive::text_iarchive ia(iss);
-    DFSMessage message;
-    ia >> message;
+    DFSMessage message = deserialize_message(serialized_data);
     std::cout << "Received message: " << message.content << ", type: " << get_message_type(message.type) << std::endl;
     dispatcher_.dispatch(message, socket);
 }

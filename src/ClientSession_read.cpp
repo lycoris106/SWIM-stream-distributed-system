@@ -92,7 +92,7 @@ void ClientSession::handleServerReadStart(const DFSMessage& msg, std::shared_ptr
 }
 
 void ClientSession::handleServerReadChunk(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
-    std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
+    //std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
     std::string write_path = read_file_paths_[socket];
     write_file_chunk(write_path, msg.content.data(), msg.content.size());
     send_server_read_chunk_ack(socket);
@@ -109,7 +109,7 @@ void ClientSession::handleServerReadEnd(const DFSMessage& msg, std::shared_ptr<b
     std::lock_guard<std::mutex> lock(read_count_mutex_);
     int return_version = std::stoi(msg.content);
     if (return_version > read_version_) {
-        std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
+        //std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
         read_version_ = return_version;
         latest_file_path_ = read_file_paths_[socket];
     }
