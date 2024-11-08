@@ -134,7 +134,7 @@ public:
                 process_chunk(buffer, file);
                 send_read_chunk_ack();
             }
-            std::cout << "Get " << HyDFSfilename << "to " << localfilename << "successfully" << std::endl;
+            std::cout << "Get " << HyDFSfilename << " to " << localfilename << "successfully" << std::endl;
 
             if (cache_map_.size() > CACHE_SIZE) {
                 std::string oldest_filename = cache_time_map_.begin()->second;
