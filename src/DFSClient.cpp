@@ -526,6 +526,10 @@ private:
 
                 multi_append_file(filename, vm_names, local_filenames);
             }
+            else if (cmd == "exit") {
+                std::cout << "Exiting DFSClient..." << std::endl;
+                break;
+            }
             else {
                 std::cerr << "Invalid command: " << cmd << std::endl;
             }
