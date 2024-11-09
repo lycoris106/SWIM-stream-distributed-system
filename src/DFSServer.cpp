@@ -79,7 +79,7 @@ private:
         unsigned int ori_pred_hash = get_predecessor_hash(local_hash_);
         unsigned int ori_succ_hash = get_successor_hash(local_hash_);
 
-        member_map_.erase(failed_hash);
+        // member_map_.erase(failed_hash);
 
         for (const auto& file_entry : file_map_) {
             const std::string& filename = file_entry.first;
@@ -88,11 +88,11 @@ private:
             // Case 1: Failed node is the original successor
             if (failed_hash == ori_succ_hash) {
                 if (first_route_hash == ori_pred_hash) {
-                    unsigned int new_succ_hash = get_successor_hash(local_hash_);
+                    unsigned int new_succ_hash = get_successor_hash(get_successor_hash(local_hash_));
                     replicate_file(filename, new_succ_hash);
                 } 
                 else if (first_route_hash == local_hash_) {
-                    unsigned int new_sec_succ_hash = get_successor_hash(get_successor_hash(local_hash_));
+                    unsigned int new_sec_succ_hash = get_successor_hash(get_successor_hash(get_successor_hash(local_hash_)));
                     replicate_file(filename, new_sec_succ_hash);
                 }
             } else if (failed_hash == ori_pred_hash) {
@@ -103,6 +103,7 @@ private:
             }
         
         }
+        member_map_.erase(failed_hash);
 
         
     }
