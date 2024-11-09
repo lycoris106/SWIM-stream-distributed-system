@@ -6,7 +6,7 @@
 #include "DFSMessage.hpp"
 
 #define COORDINATOR_IP "localhost"
-#define COORDINATOR_PORT 4321
+//#define COORDINATOR_PORT 4950
 #define CACHE_SIZE 3
 
 using boost::asio::ip::tcp;
@@ -168,7 +168,7 @@ public:
             process_chunk(buffer, file);
             send_read_chunk_ack();
         }
-        std::cout << "Get " << HyDFSfilename << "to " << localfilename << " successfully" << std::endl;
+        std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
     }
 
     void merge_file(const std::string& HyDFSfilename) {
@@ -536,7 +536,7 @@ private:
 int main() {
     try {
         boost::asio::io_context io_context;
-        DFSClient client(io_context, COORDINATOR_IP, COORDINATOR_PORT);
+        DFSClient client(io_context, COORDINATOR_IP, DFS_PORT);
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
     }

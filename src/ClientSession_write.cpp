@@ -181,8 +181,6 @@ void ClientSession::handleServerWriteEnd(const DFSMessage& msg, std::shared_ptr<
 void ClientSession::handleServerWriteAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
     (void)socket;
-
-    
     std::lock_guard<std::mutex> lock(write_count_mutex_);
     ++write_count_;
     if (write_count_ == QUORUM && !multi_append_) {
@@ -384,6 +382,7 @@ void ClientSession::send_server_write_end(std::shared_ptr<tcp::socket> route_soc
 }
 
 void ClientSession::handle_server_write_completion() {
+    if (multi_append_)  return;
     std::lock_guard<std::mutex> lock(send_count_mutex_);
     if (++send_count_ == REPLICA) {
         std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string();

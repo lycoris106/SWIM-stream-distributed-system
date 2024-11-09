@@ -109,7 +109,7 @@ SWIM_server::SWIM_server(boost::asio::io_context& io_context, unsigned short por
         std::cout << "Local endpoint: " << local_endpoint << std::endl;
         socket_.close();
 
-        introducer_endpoint = *resolver_.resolve(udp::v4(), INTRODUCER, std::to_string(LISTEN_PORT)).begin();
+        introducer_endpoint = *resolver_.resolve(udp::v4(), INTRODUCER, std::to_string(port)).begin();
         std::cout << "Introducer endpoint: " << introducer_endpoint << std::endl;
     }
     catch(const std::exception& e)
