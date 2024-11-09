@@ -593,6 +593,8 @@ void ClientSession::recoverStartWrite(Member& member, const std::string& filenam
     } catch (const boost::system::system_error& e) {
         std::cerr << "Recovery error: " << e.what() << std::endl;
     }
+
+    std::cout << "Replica re-replication completed." << std::endl;
 }
 
 
