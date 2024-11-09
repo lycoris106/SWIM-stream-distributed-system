@@ -168,6 +168,7 @@ private:
                 else if (command == "ls") {
                     std::string hydfs_file_name = line.substr(line.find(" ") + 1);
                     unsigned int sha1_value = SHA1(hydfs_file_name);
+                    std::cout << hydfs_file_name << ": " << sha1_value << std::endl;
                     
                     std::vector<Member> route_members;
                     int route_count = 0;
