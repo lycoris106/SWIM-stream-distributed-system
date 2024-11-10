@@ -70,3 +70,47 @@ $ enable_sus        // enable suspicion mechanism
 $ disable_sus       // disable suspicion mechanism
 $ status_sus        // show current status of suspicion
 ``` 
+
+# MP3
+
+## Prerequisites
+- C++ compiler
+- Install the Boost library
+
+## Project Setup
+
+1. Clone the repository:
+```
+$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
+$ cd g53
+```
+2. Run Makefile:
+```
+$ make
+```
+
+3. Run HyDFS server on each machine and join
+```
+$ ./DFSServer
+$ join
+```
+
+4. Run client on any machine of your choice
+```
+$ ./DFSClient
+```
+
+4. Server commands (swim commands same as mp2)
+```
+$ list_mem_ids
+$ ls <file>
+$ store
+```
+
+5. Client commands
+```
+$ create <localfilename> <HyDFSfilename>
+$ get <HyDFSfilename> <localfilename>
+$ append <localfilename> <HyDFSfilename>
+$ getfromreplica <VMname> <HyDFSfilename> <localfilename>
+```
