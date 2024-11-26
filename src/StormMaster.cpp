@@ -38,7 +38,10 @@ public:
         stormServers_ = {
             "127.0.0.1:5551",
             "127.0.0.1:5552",
-            "127.0.0.1:5553"
+            "127.0.0.1:5553",
+            "127.0.0.1:7551",
+            "127.0.0.1:7552",
+            "127.0.0.1:7553",
         };
 
         
@@ -46,7 +49,7 @@ public:
     }
 
     ~StormMaster() {
-        io_context_.stop();  // Add this
+        io_context_.stop(); 
         if (result_thread.joinable()) {
             result_thread.join();
         }
@@ -59,13 +62,16 @@ private:
     boost::asio::streambuf input_buffer_;
     // std::string ack_buffer_;
 
+    std::vector<std::shared_ptr<Connection>> stage1_connections_;
+    std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::vector<std::shared_ptr<Connection>> connections_;
 
     std::vector<std::string> stormServers_;
     std::vector<int> dataPorts_;
     std::vector<int> resultPorts_;
 
-    std::string op1_filename_;
+    std::string op1_filename_;  // For stage 1
+    std::string op2_filename_;  // For stage 2
     std::string src_file_name_;
     std::string dst_file_name_;
     std::mutex connections_mutex;
@@ -74,36 +80,41 @@ private:
 
 
     void connect_to_servers() {
-        for (const auto& server : stormServers_) {
+        size_t total_servers = stormServers_.size();
+        size_t stage1_count = total_servers / 2;
+
+        // Connect to all servers
+        for (size_t i = 0; i < total_servers; i++) {
+            const auto& server = stormServers_[i];
             auto conn = std::make_shared<Connection>(io_context_, server);
             
             // Parse endpoint string
             size_t colon_pos = server.find(':');
             std::string ip = server.substr(0, colon_pos);
             std::string data_port = server.substr(colon_pos + 1);
-            std::string result_port = std::to_string(std::stoi(data_port) + 1000); // Result port is data_port + 1000
+            std::string result_port = std::to_string(std::stoi(data_port) + 1000);
             
             // Connect data socket
             tcp::resolver resolver(io_context_);
             auto endpoints = resolver.resolve(ip, data_port);
             boost::asio::connect(conn->data_socket, endpoints);
 
-            // Connect result socket
-            auto result_endpoints = resolver.resolve(ip, result_port);
-            boost::asio::connect(conn->result_socket, result_endpoints);
-
-            connections_.push_back(conn);
-            std::cout << "Connected to StormServer at " << server << std::endl;
-
-            // Start async reading from this connection
-            // start_reading_results(conn);
+            // For stage1 servers, also connect result socket
+            if (i < stage1_count) {
+                auto result_endpoints = resolver.resolve(ip, result_port);
+                boost::asio::connect(conn->result_socket, result_endpoints);
+                stage1_connections_.push_back(conn);
+                std::cout << "Connected to Stage1 server at " << server << std::endl;
+            } else {
+                stage2_connections_.push_back(conn);
+                std::cout << "Connected to Stage2 server at " << server << std::endl;
+            }
         }
 
-        // Start result thread after all connections are established
+        // Start result thread for stage1 servers
         result_thread = std::thread([this]() {
             std::cout << "Result thread started" << std::endl;
-            // Start async reads for all connections
-            for (auto& conn : connections_) {
+            for (auto& conn : stage1_connections_) {
                 start_reading_results(conn);
             }
             io_context_.run();
@@ -131,7 +142,7 @@ private:
                         conn->result_end_received = true;
                         
                         // Check if all servers are done
-                        if (std::all_of(connections_.begin(), connections_.end(),
+                        if (std::all_of(stage1_connections_.begin(), stage1_connections_.end(),
                                       [](const auto& c) { return c->result_end_received; })) {
                             std::cout << "All results received from all servers." << std::endl;
                         }
@@ -141,16 +152,62 @@ private:
                                 << ": key=" << message.key 
                                 << ", value=" << message.content << std::endl;
 
-                        // Send ACK for the result
-                        StormMessage ack_msg(ACK, "", "Result acknowledged");
-                        std::string serialized_ack = serialize_message(ack_msg);
-                        boost::asio::write(
-                            conn->result_socket,
-                            boost::asio::buffer(serialized_ack + "\n")
-                        );
+                        // Forward to stage2
+                        size_t target_idx = std::hash<std::string>{}(message.key) % stage2_connections_.size();
+                        auto& target_conn = stage2_connections_[target_idx];
+
+                        std::cout << "Forwarding data: " << message.content << " to server: " << target_idx << std::endl;
                         
-                        // Continue reading from this connection
-                        start_reading_results(conn);
+                        // Create new DATA message from RESULT
+                        StormMessage data_msg(DATA, message.key, message.content);
+                        std::string serialized_data = serialize_message(data_msg);
+
+                        // Create shared copies for async operations
+                        auto data = std::make_shared<std::string>(serialized_data + "\n");
+
+                        // Read stage2 ACK asynchronously
+                        auto stage2_buffer = std::make_shared<boost::asio::streambuf>();
+                        
+                        boost::asio::async_write(
+                            target_conn->data_socket,
+                            boost::asio::buffer(*data),
+                            [this, conn, target_conn, stage2_buffer](boost::system::error_code ec, std::size_t) {
+                                if (!ec) {
+                                    boost::asio::async_read_until(
+                                        target_conn->data_socket,
+                                        *stage2_buffer,
+                                        '\n',
+                                        [this, conn, stage2_buffer](boost::system::error_code ec, std::size_t) {
+                                            if (!ec) {
+                                                std::istream is(stage2_buffer.get());
+                                                std::string ack_line;
+                                                std::getline(is, ack_line);
+                                                auto ack_msg = deserialize_message(ack_line);
+
+                                                if (ack_msg.type == ACK) {
+                                                    std::cout << "Received ACK from stage2 server" << std::endl;
+                                                    
+                                                    // Send ACK to stage1
+                                                    StormMessage stage1_ack_msg(ACK, "", "Result forwarded");
+                                                    auto ack_data = std::make_shared<std::string>(
+                                                        serialize_message(stage1_ack_msg) + "\n");
+                                                    
+                                                    boost::asio::async_write(
+                                                        conn->result_socket,
+                                                        boost::asio::buffer(*ack_data),
+                                                        [this, conn, ack_data](boost::system::error_code ec, std::size_t) {
+                                                            if (!ec) {
+                                                                start_reading_results(conn);
+                                                            }
+                                                        }
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    );
+                                }
+                            }
+                        );
                     }
                 } else if (ec != boost::asio::error::eof) {
                     std::cerr << "Error reading from " << conn->server_endpoint 
@@ -161,17 +218,29 @@ private:
 
 
     void send_start_message() {
-        StormMessage start_msg(START, "", op1_filename_);
-        std::string serialized_msg = serialize_message(start_msg);
-
-        for (auto& conn : connections_) {
-            boost::asio::write(conn->data_socket, boost::asio::buffer(serialized_msg + "\n"));
+        // Send START to stage1 servers
+        StormMessage stage1_msg(START, "stage1", op1_filename_);
+        std::string serialized_stage1 = serialize_message(stage1_msg);
+        for (auto& conn : stage1_connections_) {
+            boost::asio::write(conn->data_socket, boost::asio::buffer(serialized_stage1 + "\n"));
         }
-        std::cout << "Start message sent to all servers." << std::endl;
+
+        // Send START to stage2 servers
+        StormMessage stage2_msg(START, "stage2", op2_filename_);
+        std::string serialized_stage2 = serialize_message(stage2_msg);
+        for (auto& conn : stage2_connections_) {
+            boost::asio::write(conn->data_socket, boost::asio::buffer(serialized_stage2 + "\n"));
+        }
+
+        std::cout << "Start messages sent to all servers." << std::endl;
         wait_for_acks();
     }
 
     void wait_for_acks() {
+        connections_.clear();  // Clear combined list
+        connections_.insert(connections_.end(), stage1_connections_.begin(), stage1_connections_.end());
+        connections_.insert(connections_.end(), stage2_connections_.begin(), stage2_connections_.end());
+
         for (auto& conn : connections_) {
             auto self = conn;
             auto buffer = std::make_shared<boost::asio::streambuf>();
@@ -213,7 +282,7 @@ private:
         std::string line;
         int line_num = 0;
         while (std::getline(infile, line)) {
-            int server_index = line_num % connections_.size();
+            int server_index = line_num % stage1_connections_.size();
 
             // Create key as "filename:linenumber"
             std::string key = src_file_name_ + ":" + std::to_string(line_num);
@@ -224,7 +293,7 @@ private:
             // std::cout << "Sending to remote server: IP = " << remote_endpoint.address().to_string() << ", Port = " << remote_endpoint.port() << std::endl;
 
             try {
-                boost::asio::write(connections_[server_index]->data_socket,
+                boost::asio::write(stage1_connections_[server_index]->data_socket,
                                 boost::asio::buffer(serialized_msg + "\n"));
                 std::cout << "Sent line " << line_num << ": key=" << key << ", value=" << line << " to server " << server_index + 1 << std::endl; 
 
@@ -234,7 +303,7 @@ private:
 
                 // Use synchronous read to wait for ACK
                 boost::system::error_code ec;
-                boost::asio::read_until(connections_[server_index]->data_socket, 
+                boost::asio::read_until(stage1_connections_[server_index]->data_socket, 
                                     *buffer, '\n', ec);    
 
 
@@ -270,19 +339,19 @@ private:
 
     void send_data_end() {
         // Send DATA_END to all servers and wait for their ACKs
-        for (size_t i = 0; i < connections_.size(); ++i) {
+        for (size_t i = 0; i < stage1_connections_.size(); ++i) {
             StormMessage end_msg(DATA_END, "", "End of data");
             std::string serialized_end_msg = serialize_message(end_msg);
 
             try {
-                boost::asio::write(connections_[i]->data_socket,
+                boost::asio::write(stage1_connections_[i]->data_socket,
                                 boost::asio::buffer(serialized_end_msg + "\n"));
                 std::cout << "Sent DATA_END to server " << i + 1 << std::endl;
 
                 // Wait for ACK
                 auto buffer = std::make_shared<boost::asio::streambuf>();
                 boost::system::error_code ec;
-                boost::asio::read_until(connections_[i]->data_socket, 
+                boost::asio::read_until(stage1_connections_[i]->data_socket, 
                                     *buffer, '\n', ec);
                 
                 if (!ec) {
@@ -315,20 +384,19 @@ private:
     void process_command(const std::string& command) {
         // Parse command and extract parameters
         std::istringstream command_stream(command);
-        std::string op1_filename, src_file, dst_file;
+        std::string op1, op2, src_file, dst_file;
 
-        // Expected format: "<op1_filename> <src_file> <dst_file>"
-        if (command_stream >> op1_filename >> src_file >> dst_file) {
-            // Set private attributes
-            op1_filename_ = op1_filename;
+
+        if (command_stream >> op1 >> op2 >> src_file >> dst_file) {
+            op1_filename_ = op1;
+            op2_filename_ = op2;
             src_file_name_ = src_file;
             dst_file_name_ = dst_file;
 
             connect_to_servers();
             send_start_message();
-
         } else {
-            std::cerr << "Invalid command format. Expected: <operation> <src_file> <dst_file>" << std::endl;
+            std::cerr << "Invalid command format. Expected: <op1> <op2> <src_file> <dst_file>" << std::endl;
         }
 
     }
