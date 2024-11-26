@@ -4,10 +4,15 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 .PHONY: all clean
 
-# all: obj server client SWIM_server
-all: obj DFSClient DFSServer
 
-mp2_test: obj SWIM_server_test
+# all: obj DFSClient DFSServer
+all: obj StormMaster StormServer
+
+StormMaster: obj/StormMaster.o
+	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
+
+StormServer: obj/StormServer.o
+	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
@@ -34,7 +39,7 @@ DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/Clie
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer
+	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormServer
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
@@ -49,6 +54,8 @@ obj/ClientSession_read.o: src/ClientSession_read.cpp src/ClientSession.hpp src/D
 obj/ClientSession_merge.o: src/ClientSession_merge.cpp src/ClientSession.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSClient.o: src/DFSClient.cpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSServer.o: src/DFSServer.cpp src/SWIM_server.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp src/ClientSession.hpp
+obj/StormMaster.o: src/StormMaster.cpp src/StormMessage.hpp
+obj/StormServer.o: src/StormServer.cpp
 
 obj:
 	mkdir -p obj
