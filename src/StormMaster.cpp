@@ -14,6 +14,10 @@
 using boost::asio::ip::tcp;
 
 #define MASTER_PORT 5550
+#define STAGE1_PORT 5551
+#define RESULT_PORT 6551
+#define STAGE2_PORT 7551
+
 
 
 struct Connection {
@@ -37,12 +41,12 @@ public:
         input_stream_(io_context, ::dup(STDIN_FILENO)) {
 
         stormServers_ = {
-            "127.0.0.1:5551",
-            "127.0.0.1:5552",
-            "127.0.0.1:5553",
-            "127.0.0.1:7551",
-            "127.0.0.1:7552",
-            "127.0.0.1:7553",
+            "172.22.158.177",
+            "172.22.94.177",
+            "172.22.156.178",
+            "172.22.158.177",
+            "172.22.94.177",
+            "172.22.156.178"
         };
 
         
@@ -62,6 +66,7 @@ private:
     boost::asio::posix::stream_descriptor input_stream_;
     boost::asio::streambuf input_buffer_;
     // std::string ack_buffer_;
+    int num_tasks_;
 
     std::vector<std::shared_ptr<Connection>> stage1_connections_;
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
@@ -81,28 +86,26 @@ private:
 
 
     void connect_to_servers() {
-        size_t total_servers = stormServers_.size();
-        size_t stage1_count = total_servers / 2;
+        size_t total_servers = num_tasks_ * 2;
+        size_t stage1_count = num_tasks_;
 
         // Connect to all servers
         for (size_t i = 0; i < total_servers; i++) {
             const auto& server = stormServers_[i];
-            auto conn = std::make_shared<Connection>(io_context_, server);
+            auto conn = std::make_shared<Connection>(io_context_, server+':'+ std::to_string(STAGE1_PORT));
             
             // Parse endpoint string
-            size_t colon_pos = server.find(':');
-            std::string ip = server.substr(0, colon_pos);
-            std::string data_port = server.substr(colon_pos + 1);
-            std::string result_port = std::to_string(std::stoi(data_port) + 1000);
+            std::string data_port = (i < stage1_count) ? std::to_string(STAGE1_PORT) : std::to_string(STAGE2_PORT);
+
             
             // Connect data socket
             tcp::resolver resolver(io_context_);
-            auto endpoints = resolver.resolve(ip, data_port);
+            auto endpoints = resolver.resolve(server, data_port);
             boost::asio::connect(conn->data_socket, endpoints);
 
             // For stage1 servers, also connect result socket
             if (i < stage1_count) {
-                auto result_endpoints = resolver.resolve(ip, result_port);
+                auto result_endpoints = resolver.resolve(server, std::to_string(RESULT_PORT));
                 boost::asio::connect(conn->result_socket, result_endpoints);
                 stage1_connections_.push_back(conn);
                 std::cout << "Connected to Stage1 server at " << server << std::endl;
@@ -348,8 +351,6 @@ private:
             StormMessage line_msg(DATA, key, line);
             std::string serialized_msg = serialize_message(line_msg);
 
-            // tcp::endpoint remote_endpoint = connections_[server_index]->socket.remote_endpoint();
-            // std::cout << "Sending to remote server: IP = " << remote_endpoint.address().to_string() << ", Port = " << remote_endpoint.port() << std::endl;
 
             try {
                 boost::asio::write(stage1_connections_[server_index]->data_socket,
@@ -443,14 +444,15 @@ private:
     void process_command(const std::string& command) {
         // Parse command and extract parameters
         std::istringstream command_stream(command);
-        std::string op1, op2, src_file, dst_file;
+        std::string op1, op2, src_file, dst_file, num_task;
 
 
-        if (command_stream >> op1 >> op2 >> src_file >> dst_file) {
+        if (command_stream >> op1 >> op2 >> src_file >> dst_file >> num_task) {
             op1_filename_ = op1;
             op2_filename_ = op2;
             src_file_name_ = src_file;
             dst_file_name_ = dst_file;
+            num_tasks_ = num_tasks_;
 
             connect_to_servers();
             send_start_message();
