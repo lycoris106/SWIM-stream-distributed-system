@@ -18,7 +18,7 @@ public:
         , socket_(io_context)
         , server_ip_(server_ip)
         , server_port_(server_port) {
-        read_input();
+        // read_input();
     }
 
     void create_file(const std::string& localfilename, const std::string& HyDFSfilename) {
@@ -541,8 +541,46 @@ int main() {
     try {
         boost::asio::io_context io_context;
         DFSClient client(io_context, COORDINATOR_IP, DFS_PORT);
+
+        // Run io_context in a separate thread
+        std::thread io_thread([&io_context]() {
+            io_context.run();
+        });
+
+        // Read commands from stdin in main thread
+        std::string command;
+        while (true) {
+            std::cout << "Enter command: ";
+            std::getline(std::cin, command);
+            if (command.empty()) {
+                continue;
+            }
+
+            std::istringstream iss(command);
+            std::string cmd;
+            iss >> cmd;
+
+            if (cmd == "get") {
+                std::string HyDFSfilename, localfilename;
+                if (!(iss >> HyDFSfilename >> localfilename)) {
+                    std::cerr << "Invalid arguments for get command." << std::endl;
+                    continue;
+                }
+                client.read_file(HyDFSfilename, localfilename);
+            }
+            else if (cmd == "exit") {
+                std::cout << "Exiting DFSClient..." << std::endl;
+                break;
+            }
+        }
+
+        // Stop io_context and join thread
+        io_context.stop();
+        io_thread.join();
+
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
+        return 1;
     }
 
     return 0;

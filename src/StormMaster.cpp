@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <sys/wait.h>
 
 #include "StormMessage.hpp"
 
@@ -263,7 +264,7 @@ private:
                             if (std::all_of(connections_.begin(), connections_.end(),
                                             [](const auto& c) { return c->ack_received; })) {
                                 std::cout << "All ACKs received. Starting file transmission." << std::endl;
-                                send_file_lines();
+                                process_file();
                             }
 
                         }
@@ -272,12 +273,70 @@ private:
         }
     }
 
-    void send_file_lines() {
-        std::ifstream infile(src_file_name_);
-        if (!infile.is_open()) {
-            std::cerr << "Failed to open source file: " << src_file_name_ << std::endl;
+    void process_file() {
+        std::string local_filename = src_file_name_ + ".local";
+        
+        // Create pipes for communication with DFSClient
+        int pipe_fd[2];
+        if (pipe(pipe_fd) == -1) {
+            std::cerr << "Pipe creation failed" << std::endl;
             return;
         }
+
+        pid_t pid = fork();
+        if (pid == 0) {  // Child process
+            close(pipe_fd[1]);  // Close write end
+            
+            // Redirect stdin to read from pipe
+            dup2(pipe_fd[0], STDIN_FILENO);
+            close(pipe_fd[0]);
+
+            // Execute DFS client (without arguments)
+            execl("./DFSClient", "DFSClient", nullptr);
+            std::cerr << "Failed to execute DFS client" << std::endl;
+            exit(1);
+
+        } else if (pid > 0) {  // Parent process
+            close(pipe_fd[0]);  // Close read end
+
+            // Write the "get" command to DFSClient's stdin
+            std::string dfs_command = "get " + src_file_name_ + " " + local_filename + "\n";
+            write(pipe_fd[1], dfs_command.c_str(), dfs_command.length());
+            
+            // Write "exit" to make DFSClient exit after completing the command
+            std::string exit_command = "exit\n";
+            write(pipe_fd[1], exit_command.c_str(), exit_command.length());
+            
+            close(pipe_fd[1]);
+
+            // Wait for DFSClient to complete
+            int status;
+            waitpid(pid, &status, 0);
+            
+            if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+                // DFSClient succeeded, now process the file
+                std::ifstream infile(local_filename);
+                if (!infile.is_open()) {
+                    std::cerr << "Failed to open local file: " << local_filename << std::endl;
+                    return;
+                }
+
+                send_file_lines(infile);
+                
+                infile.close();
+                std::remove(local_filename.c_str());
+            } else {
+                std::cerr << "DFSClient failed with status " << WEXITSTATUS(status) << std::endl;
+            }
+        } else {
+            std::cerr << "Fork failed" << std::endl;
+            close(pipe_fd[0]);
+            close(pipe_fd[1]);
+        }
+    }
+
+
+    void send_file_lines(std::ifstream& infile) {
 
         std::string line;
         int line_num = 0;
