@@ -181,6 +181,8 @@ private:
     }
 
     void run_op(int stage, const StormMessage& message) {
+
+        // Fork a child to run operation file
         int input_pipe[2];
         int output_pipe[2];
         
@@ -287,14 +289,6 @@ private:
 
 
 int main() {
-    // if (argc != 3) {
-    //     std::cerr << "Usage: " << argv[0] 
-    //               << " <stage1_data_port> <stage2_data_port>" << std::endl;
-    //     return 1;
-    // }
-
-    // unsigned short stage1_data_port = static_cast<unsigned short>(std::stoi(argv[1]));
-    // unsigned short stage2_data_port = static_cast<unsigned short>(std::stoi(argv[2]));
 
     try {
         boost::asio::io_context io_context;

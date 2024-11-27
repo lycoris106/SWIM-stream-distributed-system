@@ -6,7 +6,7 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 
 # all: obj DFSClient DFSServer
-all: obj StormMaster StormServer DFSClient DFSServer op_split op_appendx
+all: obj StormMaster StormServer DFSClient DFSServer op_split op_appendx op_counter
 
 StormMaster: obj/StormMaster.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
@@ -19,6 +19,9 @@ op_split:
 
 op_appendx:
 	$(CXX) src/op_appendx.cpp -o $@
+
+op_counter:
+	$(CXX) src/op_appendx.cpp -o $@	
 
 server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
@@ -45,7 +48,7 @@ DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/Clie
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormServer
+	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormServer op_split op_appendx op_counter
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
