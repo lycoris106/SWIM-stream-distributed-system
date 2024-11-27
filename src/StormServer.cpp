@@ -40,6 +40,7 @@ private:
     std::shared_ptr<tcp::socket> result_socket_;
     std::map<int, std::string> op_filenames_;      // stage -> operation filename
     std::ofstream stage2_output_file_;
+    std::string output_filename_;
     
     std::thread stage2_thread;
 
@@ -127,7 +128,7 @@ private:
                          << message.content << std::endl;
                 op_filenames_[stage] = message.content;
                 if (stage == 2) {
-                    stage2_output_file_.open("output.txt", std::ios::app);
+                    stage2_output_file_.open(output_filename_, std::ios::app);
                 }
                 send_ack(conn);
                 break;

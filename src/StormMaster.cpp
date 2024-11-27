@@ -169,7 +169,7 @@ private:
 
                         std::cout << "Forwarding data: " << message.content << " to server: " << target_idx << std::endl;
                         
-                        
+
                         // Create new DATA message from RESULT
                         StormMessage data_msg(DATA, message.key, message.content);
                         std::string serialized_data = serialize_message(data_msg);
@@ -238,7 +238,7 @@ private:
         }
 
         // Send START to stage2 servers
-        StormMessage stage2_msg(START, "stage2", op2_filename_);
+        StormMessage stage2_msg(START, dst_file_name_, op2_filename_);
         std::string serialized_stage2 = serialize_message(stage2_msg);
         for (auto& conn : stage2_connections_) {
             boost::asio::write(conn->data_socket, boost::asio::buffer(serialized_stage2 + "\n"));
@@ -315,18 +315,16 @@ private:
             write(pipe_fd[1], dfs_command.c_str(), dfs_command.length());
 
             // Wait for DFSClient to confirm completion
-
-            // char buffer[256];
-            // ssize_t bytes_read = read(pipe_fd[1], buffer, sizeof(buffer) - 1);
-            // if (bytes_read > 0) {
-            //     buffer[bytes_read] = '\0';  // Null-terminate the message
-            //     if (std::string(buffer) == "FETCHDONE") {
-            //         std::cout << "File fetched successfully." << std::endl;
-            //     } else {
-            //         std::cerr << "Unexpected message from DFSClient: " << buffer << std::endl;
-            //     }
-            // }
-            
+            char buffer[256];
+            ssize_t bytes_read;
+            while ((bytes_read = read(pipe_fd[1], buffer, sizeof(buffer)-1)) > 0) {
+                buffer[bytes_read] = '\0';  // Null terminate
+                std::cout << "DFSClient output: " << buffer;
+                if (std::string(buffer).find("FETCHDONE") != std::string::npos) {
+                    break;
+                }
+            }
+            std::cout << "Sending exit" << std::endl;
             // Write "exit" to make DFSClient exit after completing the command
             std::string exit_command = "exit\n";
             write(pipe_fd[1], exit_command.c_str(), exit_command.length());
