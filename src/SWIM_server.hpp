@@ -1,3 +1,6 @@
+#ifndef SWIM_SERVER_HPP
+#define SWIM_SERVER_HPP
+
 #include <boost/asio.hpp>
 #include <deque>
 #include <unordered_set>
@@ -212,3 +215,5 @@ private:
 
     void read_input();
 };
+
+#endif 

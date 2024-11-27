@@ -111,7 +111,7 @@ private:
                     std::getline(is, message_line);
 
                     if (!message_line.empty()) {
-                        auto message = deserialize_message(message_line);
+                        auto message = deserialize_storm_msg(message_line);
                         handle_message(stage, conn, message);
                     }
 
@@ -157,8 +157,8 @@ private:
     }
 
     void send_ack(std::shared_ptr<tcp::socket> conn) {
-        auto ack_msg = std::make_shared<StormMessage>(ACK, "", "Acknowledged");
-        auto serialized_msg = std::make_shared<std::string>(serialize_message(*ack_msg) + "\n");
+        auto ack_msg = std::make_shared<StormMessage>(STORM_ACK, "", "Acknowledged");
+        auto serialized_msg = std::make_shared<std::string>(serialize_storm_msg(*ack_msg) + "\n");
         
         boost::asio::async_write(
             *conn, 
@@ -174,7 +174,7 @@ private:
     void send_result_end() {
         if (result_socket_) {
             StormMessage end_msg(RESULT_END, "", "");
-            std::string serialized = serialize_message(end_msg);
+            std::string serialized = serialize_storm_msg(end_msg);
             boost::asio::write(*result_socket_, boost::asio::buffer(serialized + "\n"));
             std::cout << "Sent RESULT_END to master" << std::endl;
         }
@@ -255,7 +255,7 @@ private:
             std::string value = result_line.substr(delimiter_pos + 1);
             
             StormMessage result_msg(RESULT, key, value);
-            std::string serialized_msg = serialize_message(result_msg);
+            std::string serialized_msg = serialize_storm_msg(result_msg);
             
             // Send result synchronously
             boost::system::error_code ec;
@@ -272,9 +272,9 @@ private:
                     std::istream is(buffer.get());
                     std::string ack_line;
                     std::getline(is, ack_line);
-                    auto ack_msg = deserialize_message(ack_line);
+                    auto ack_msg = deserialize_storm_msg(ack_line);
 
-                    if (ack_msg.type != ACK) {
+                    if (ack_msg.type != STORM_ACK) {
                         std::cerr << "Unexpected message type received instead of ACK" << std::endl;
                     }
                 } else {

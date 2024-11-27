@@ -21,7 +21,7 @@ enum StormMessageType {
     START,    // Indicates the start of a stage
     DATA,     // For sending lines of the file
     DATA_END, // All stage data sent to server
-    ACK,      // Acknowledgment from server or master
+    STORM_ACK,      // Acknowledgment from server or master
     RESULT,    // Result of operation
     RESULT_END
 };
@@ -50,14 +50,14 @@ public:
 };
 
 
-inline std::string serialize_message(const StormMessage& message) {
+inline std::string serialize_storm_msg(const StormMessage& message) {
     std::ostringstream oss;
     boost::archive::text_oarchive oa(oss);
     oa << message;
     return oss.str();
 }
 
-inline StormMessage deserialize_message(const std::string& data) {
+inline StormMessage deserialize_storm_msg(const std::string& data) {
     std::istringstream iss(data);
     boost::archive::text_iarchive ia(iss);
     StormMessage message;
