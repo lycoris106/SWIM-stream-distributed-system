@@ -6,13 +6,19 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 
 # all: obj DFSClient DFSServer
-all: obj StormMaster StormServer DFSClient DFSServer
+all: obj StormMaster StormServer DFSClient DFSServer op_split op_appendx
 
 StormMaster: obj/StormMaster.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 StormServer: obj/StormServer.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
+
+op_split: 
+	$(CXX) src/op_split.cpp -o $@
+
+op_appendx:
+	$(CXX) src/op_appendx.cpp -o $@
 
 server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)

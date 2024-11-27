@@ -451,15 +451,15 @@ private:
     void process_command(const std::string& command) {
         // Parse command and extract parameters
         std::istringstream command_stream(command);
-        std::string op1, op2, src_file, dst_file, num_task;
+        std::string op1, op2, src_file, dst_file, num_tasks;
 
 
-        if (command_stream >> op1 >> op2 >> src_file >> dst_file >> num_task) {
+        if (command_stream >> op1 >> op2 >> src_file >> dst_file >> num_tasks) {
             op1_filename_ = op1;
             op2_filename_ = op2;
             src_file_name_ = src_file;
             dst_file_name_ = dst_file;
-            num_tasks_ = num_tasks_;
+            num_tasks_ = std::stoi(num_tasks);
 
             connect_to_servers();
             send_start_message();
