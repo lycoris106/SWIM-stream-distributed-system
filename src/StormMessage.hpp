@@ -21,7 +21,7 @@ enum StormMessageType {
     START,    // Indicates the start of a stage
     DATA,     // For sending lines of the file
     DATA_END, // All stage data sent to server
-    ACK,      // Acknowledgment from server
+    ACK,      // Acknowledgment from server or master
     RESULT,    // Result of operation
     RESULT_END
 };

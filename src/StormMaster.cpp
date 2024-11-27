@@ -169,6 +169,7 @@ private:
 
                         std::cout << "Forwarding data: " << message.content << " to server: " << target_idx << std::endl;
                         
+                        
                         // Create new DATA message from RESULT
                         StormMessage data_msg(DATA, message.key, message.content);
                         std::string serialized_data = serialize_message(data_msg);
@@ -312,6 +313,19 @@ private:
             // Write the "get" command to DFSClient's stdin
             std::string dfs_command = "get " + src_file_name_ + " " + local_filename + "\n";
             write(pipe_fd[1], dfs_command.c_str(), dfs_command.length());
+
+            // Wait for DFSClient to confirm completion
+
+            // char buffer[256];
+            // ssize_t bytes_read = read(pipe_fd[1], buffer, sizeof(buffer) - 1);
+            // if (bytes_read > 0) {
+            //     buffer[bytes_read] = '\0';  // Null-terminate the message
+            //     if (std::string(buffer) == "FETCHDONE") {
+            //         std::cout << "File fetched successfully." << std::endl;
+            //     } else {
+            //         std::cerr << "Unexpected message from DFSClient: " << buffer << std::endl;
+            //     }
+            // }
             
             // Write "exit" to make DFSClient exit after completing the command
             std::string exit_command = "exit\n";
@@ -351,10 +365,12 @@ private:
         std::string line;
         int line_num = 0;
         while (std::getline(infile, line)) {
-            int server_index = line_num % stage1_connections_.size();
+            std::string key = src_file_name_ + ":" + std::to_string(line_num);
+            size_t key_hash = std::hash<std::string>{}(key);
+            int server_index = key_hash % stage1_connections_.size();
 
             // Create key as "filename:linenumber"
-            std::string key = src_file_name_ + ":" + std::to_string(line_num);
+
             StormMessage line_msg(DATA, key, line);
             std::string serialized_msg = serialize_message(line_msg);
 

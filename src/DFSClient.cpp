@@ -135,6 +135,7 @@ public:
                 send_read_chunk_ack();
             }
             std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
+            
 
             if (cache_map_.size() > CACHE_SIZE) {
                 std::string oldest_filename = cache_time_map_.begin()->second;
@@ -142,6 +143,8 @@ public:
                 cache_time_map_.erase(cache_time_map_.begin());
             }
         }
+
+        std::cout << "FETCHDONE" << std::endl;
     }
 
     void read_file_from_replica(const std::string& vm_name, const std::string& HyDFSfilename, const std::string& localfilename) {
@@ -568,7 +571,7 @@ int main() {
                 }
                 client.read_file(HyDFSfilename, localfilename);
             }
-            if (cmd == "create") {
+            else if (cmd == "create") {
                 std::string localfilename, HyDFSfilename;
                 if (!(iss >> localfilename >> HyDFSfilename)) {
                     std::cerr << "Invalid arguments for create command. Usage: create <localfilename> <HyDFSfilename>" << std::endl;
