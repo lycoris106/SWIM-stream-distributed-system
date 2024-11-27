@@ -31,15 +31,6 @@ StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short por
         this->failureCallback(member);
     });
 
-    stormServers_ = {
-        "172.22.158.177",
-        "172.22.94.177",
-        "172.22.156.178",
-        "172.22.158.177",
-        "172.22.94.177",
-        "172.22.156.178"
-    };
-
     
     // read_input();
 }
@@ -72,6 +63,26 @@ void StormMaster::failureCallback(const Member& member) {
     member_map_.erase(ip_port);
 }
 
+void StormMaster::select_servers() {
+    // TODO
+    if (num_tasks_ == 3) {
+        stormServers_ = {
+            "172.22.158.177",
+            "172.22.94.177",
+            "172.22.156.178",
+            "172.22.158.177",
+            "172.22.94.177",
+            "172.22.156.178"
+        };
+    } else if (num_tasks_ == 2) {
+        stormServers_ = {
+            "172.22.158.177",
+            "172.22.94.177",
+            "172.22.156.178",
+            "172.22.94.177",
+        };
+    }
+}
 
 void StormMaster::connect_to_servers() {
     size_t total_servers = num_tasks_ * 2;
@@ -100,6 +111,7 @@ void StormMaster::connect_to_servers() {
             boost::asio::connect(conn->data_socket, endpoints);
 
             if (i < stage1_count) {
+                // Connection for stage1 contains an additional result socket
                 auto result_endpoints = resolver.resolve(server, std::to_string(RESULT_PORT));
                 boost::asio::connect(conn->result_socket, result_endpoints);
                 stage1_connections_.push_back(conn);
@@ -285,7 +297,9 @@ void StormMaster::wait_for_acks() {
                         if (std::all_of(connections_.begin(), connections_.end(),
                                         [](const auto& c) { return c->ack_received; })) {
                             std::cout << "All ACKs received. Starting file transmission." << std::endl;
-                            process_file();
+
+                            std::thread file_processing_thread(std::bind(&StormMaster::process_file, this));
+                            file_processing_thread.join();
                         }
 
                     }
@@ -493,6 +507,7 @@ void StormMaster::process_command(const std::string& command) {
         dst_file_name_ = dst_file;
         num_tasks_ = std::stoi(num_tasks);
 
+        select_servers();
         connect_to_servers();
         send_start_message();
     } else {

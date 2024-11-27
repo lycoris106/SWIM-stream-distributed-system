@@ -66,6 +66,7 @@ private:
     void joinCallback(const Member& member);
     void failureCallback(const Member& member);
 
+    void select_servers();
     void connect_to_servers();
     void start_reading_results(std::shared_ptr<Connection> conn);
     void handle_stage2_response(

@@ -169,6 +169,7 @@ public:
                 break;
             }
             process_chunk(buffer, file);
+            std::cout << "Sent chunk ACK from server..." << std::endl;
             send_read_chunk_ack();
         }
         std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
