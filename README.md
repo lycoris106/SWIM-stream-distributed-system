@@ -149,9 +149,11 @@ $ getfromreplica <VMname> <HyDFSfilename> <localfilename>
 - All except VM06: run `./StormServer`
 - Any VM: `./DFSClient`, `create localfile DFSfile`
 - VM06: input command `storm <op1_file> <op2_file> <src_file> <dst_file> <num_tasks>` to the running ServiceManager 
+    - E.g. `storm op_split op_appendx input output 3`
 - Check the local files for stage2 servers for result
 
 ### Limitation
 - failure detection (TODO)
 - `./DFSClient` sometimes freeze or crash when creating/reading files if both StormMaster and DFSServer are running
+- bug (of DFS code?) when fetching files, sometimes the file is doubled/tripled
 - first stage cannot be aggregate operation
