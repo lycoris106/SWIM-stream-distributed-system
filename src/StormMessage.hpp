@@ -11,6 +11,12 @@
 #include <boost/serialization/string.hpp>
 #include <boost/serialization/shared_ptr.hpp>
 
+#define MASTER_PORT 5550
+#define STAGE1_PORT 5551
+#define RESULT_PORT 6551
+#define STAGE2_PORT 7551
+
+
 enum StormMessageType {
     START,    // Indicates the start of a stage
     DATA,     // For sending lines of the file

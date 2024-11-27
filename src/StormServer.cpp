@@ -10,14 +10,12 @@ using boost::asio::ip::tcp;
 
 class StormServer {
 public:
-    StormServer(boost::asio::io_context& io_context, 
-                unsigned short stage1_data_port,
-                unsigned short stage2_data_port)
+    StormServer(boost::asio::io_context& io_context)
         : io_context_(io_context),
-          result_acceptor_(io_context, tcp::endpoint(tcp::v4(), stage1_data_port + 1000)) {
+          result_acceptor_(io_context, tcp::endpoint(tcp::v4(), RESULT_PORT)) {
         
-        data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_data_port));
-        data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_data_port));
+        data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), STAGE1_PORT));
+        data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), STAGE2_PORT));
 
         accept_data1();
         accept_data2();
@@ -286,19 +284,20 @@ private:
 };
 
 
-int main(int argc, char* argv[]) {
-    if (argc != 3) {
-        std::cerr << "Usage: " << argv[0] 
-                  << " <stage1_data_port> <stage2_data_port>" << std::endl;
-        return 1;
-    }
+int main() {
+    // if (argc != 3) {
+    //     std::cerr << "Usage: " << argv[0] 
+    //               << " <stage1_data_port> <stage2_data_port>" << std::endl;
+    //     return 1;
+    // }
 
-    unsigned short stage1_data_port = static_cast<unsigned short>(std::stoi(argv[1]));
-    unsigned short stage2_data_port = static_cast<unsigned short>(std::stoi(argv[2]));
+    // unsigned short stage1_data_port = static_cast<unsigned short>(std::stoi(argv[1]));
+    // unsigned short stage2_data_port = static_cast<unsigned short>(std::stoi(argv[2]));
 
     try {
         boost::asio::io_context io_context;
-        StormServer server(io_context, stage1_data_port, stage2_data_port);
+        // StormServer server(io_context, stage1_data_port, stage2_data_port);
+        StormServer server(io_context);
         io_context.run();
     } catch (std::exception& e) {
         std::cerr << "Server error: " << e.what() << std::endl;

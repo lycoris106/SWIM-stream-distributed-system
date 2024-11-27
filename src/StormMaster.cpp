@@ -13,10 +13,6 @@
 
 using boost::asio::ip::tcp;
 
-#define MASTER_PORT 5550
-#define STAGE1_PORT 5551
-#define RESULT_PORT 6551
-#define STAGE2_PORT 7551
 
 
 
