@@ -136,8 +136,9 @@ private:
             case DATA:
                 std::cout << "Received Stage" << stage << " DATA: key=" 
                          << message.key << ", value=" << message.content << std::endl;
-                run_op(stage, message);
                 send_ack(conn);
+                run_op(stage, message);
+                
                 break;
             case DATA_END: {
                 std::cout << "Received Stage" << stage << " DATA_END signal" << std::endl;
