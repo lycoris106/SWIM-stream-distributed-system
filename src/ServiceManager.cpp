@@ -57,6 +57,7 @@ int main(int argc, char* argv[]) {
 
         if (argc > 1 && std::string(argv[1]) == "DFSServer") {
             // Only run DFS Server
+            std::cout << "Running only DFSServer..." << std::endl;
             SWIM_server swim_server(io_context, DFS_PORT);
             DFSServer dfs_server(io_context, DFS_PORT, swim_server);
             read_input(input_stream, input_buffer, &dfs_server, nullptr);
@@ -64,6 +65,7 @@ int main(int argc, char* argv[]) {
         } 
         else if (argc > 1 && std::string(argv[1]) == "StormMaster") {
             // Only run Storm Master
+            std::cout << "Running only StormMaster..." << std::endl;
             SWIM_server swim_server(io_context, DFS_PORT);
             StormMaster storm_master(io_context, MASTER_PORT, swim_server);
             read_input(input_stream, input_buffer, nullptr, &storm_master);
@@ -71,6 +73,7 @@ int main(int argc, char* argv[]) {
         } 
         else {
             // Run both with separate ports
+            std::cout << "Running both DFSServer and StormMaster..." << std::endl;
             SWIM_server swim_server(io_context, DFS_PORT);
             DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
             StormMaster storm_master(io_context, MASTER_PORT, swim_server);  // Use MASTER_PORT
