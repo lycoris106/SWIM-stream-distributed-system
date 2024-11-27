@@ -568,6 +568,14 @@ int main() {
                 }
                 client.read_file(HyDFSfilename, localfilename);
             }
+            if (cmd == "create") {
+                std::string localfilename, HyDFSfilename;
+                if (!(iss >> localfilename >> HyDFSfilename)) {
+                    std::cerr << "Invalid arguments for create command. Usage: create <localfilename> <HyDFSfilename>" << std::endl;
+                    continue;
+                }
+                client.create_file(localfilename, HyDFSfilename);
+            } 
             else if (cmd == "exit") {
                 std::cout << "Exiting DFSClient..." << std::endl;
                 break;

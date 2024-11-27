@@ -92,10 +92,18 @@ private:
         // Connect to all servers
         for (size_t i = 0; i < total_servers; i++) {
             const auto& server = stormServers_[i];
-            auto conn = std::make_shared<Connection>(io_context_, server+':'+ std::to_string(STAGE1_PORT));
-            
+            // auto conn = std::make_shared<Connection>(io_context_, server+':'+ std::to_string(STAGE1_PORT));
+            std::shared_ptr<Connection> conn;
+            std::string data_port;
+            if (i < stage1_count) {
+                data_port = std::to_string(STAGE1_PORT);
+                conn = std::make_shared<Connection>(io_context_, server + ':' + data_port);
+            } else {
+                data_port = std::to_string(STAGE2_PORT);
+                conn = std::make_shared<Connection>(io_context_, server + ':' + data_port);
+            }
             // Parse endpoint string
-            std::string data_port = (i < stage1_count) ? std::to_string(STAGE1_PORT) : std::to_string(STAGE2_PORT);
+            // std::string data_port = (i < stage1_count) ? std::to_string(STAGE1_PORT) : std::to_string(STAGE2_PORT);
 
             
             // Connect data socket
