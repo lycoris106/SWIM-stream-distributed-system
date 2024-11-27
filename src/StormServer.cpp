@@ -128,6 +128,7 @@ private:
                          << message.content << std::endl;
                 op_filenames_[stage] = message.content;
                 if (stage == 2) {
+                    output_filename_ = message.key;
                     stage2_output_file_.open(output_filename_, std::ios::app);
                 }
                 send_ack(conn);
