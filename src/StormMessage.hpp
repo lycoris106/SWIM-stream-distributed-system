@@ -43,25 +43,6 @@ public:
     }
 };
 
-// inline std::string serialize_message(const StormMessage& message) {
-//     // Simple custom serialization format
-//     return std::to_string(static_cast<int>(message.type)) + ":" + message.content;
-// }
-
-// inline StormMessage deserialize_message(const std::string& data) {
-//     // Find the first ':' to split type and content
-//     size_t delimiter = data.find(':');
-//     if (delimiter == std::string::npos) {
-//         std::cerr << "Invalid message format" << std::endl;
-//         return StormMessage();
-//     }
-
-//     int typeInt = std::stoi(data.substr(0, delimiter));
-//     StormMessageType type = static_cast<StormMessageType>(typeInt);
-//     std::string content = data.substr(delimiter + 1);
-
-//     return StormMessage(type, content);
-// }
 
 inline std::string serialize_message(const StormMessage& message) {
     std::ostringstream oss;

@@ -106,20 +106,23 @@ private:
             // std::string data_port = (i < stage1_count) ? std::to_string(STAGE1_PORT) : std::to_string(STAGE2_PORT);
 
             
-            // Connect data socket
-            tcp::resolver resolver(io_context_);
-            auto endpoints = resolver.resolve(server, data_port);
-            boost::asio::connect(conn->data_socket, endpoints);
+            try {
+                tcp::resolver resolver(io_context_);
+                auto endpoints = resolver.resolve(server, data_port);
+                boost::asio::connect(conn->data_socket, endpoints);
 
-            // For stage1 servers, also connect result socket
-            if (i < stage1_count) {
-                auto result_endpoints = resolver.resolve(server, std::to_string(RESULT_PORT));
-                boost::asio::connect(conn->result_socket, result_endpoints);
-                stage1_connections_.push_back(conn);
-                std::cout << "Connected to Stage1 server at " << server << std::endl;
-            } else {
-                stage2_connections_.push_back(conn);
-                std::cout << "Connected to Stage2 server at " << server << std::endl;
+                if (i < stage1_count) {
+                    auto result_endpoints = resolver.resolve(server, std::to_string(RESULT_PORT));
+                    boost::asio::connect(conn->result_socket, result_endpoints);
+                    stage1_connections_.push_back(conn);
+                    std::cout << "Connected to Stage1 server at " << server << std::endl;
+                } else {
+                    stage2_connections_.push_back(conn);
+                    std::cout << "Connected to Stage2 server at " << server << std::endl;
+                }
+            } catch (const boost::system::system_error& e) {
+                std::cerr << "Error connecting to server " << server << " on port " 
+                        << data_port << ": " << e.what() << std::endl;
             }
         }
 
