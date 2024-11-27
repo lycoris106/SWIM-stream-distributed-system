@@ -14,13 +14,13 @@ StormMaster: obj/StormMaster.o
 StormServer: obj/StormServer.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
-op_split: 
+op_split: src/op_split.cpp
 	$(CXX) src/op_split.cpp -o $@
 
-op_appendx:
+op_appendx: src/op_appendx.cpp
 	$(CXX) src/op_appendx.cpp -o $@
 
-op_counter:
+op_counter: src/op_counter.cpp
 	$(CXX) src/op_counter.cpp -o $@	
 
 server: obj/server.o

@@ -10,8 +10,8 @@ int main() {
     std::ifstream infile(tmp_file);
     if (infile.is_open()) {
         infile >> total_count;
-        infile.clse();
-    } else {o
+        infile.close();
+    } else {
         // If the file doesn't exist, assume the line count is 0
         total_count = 0;
     }
