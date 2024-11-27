@@ -18,7 +18,7 @@ public:
         , socket_(io_context)
         , server_ip_(server_ip)
         , server_port_(server_port) {
-        // read_input();
+        read_input();
     }
 
     void create_file(const std::string& localfilename, const std::string& HyDFSfilename) {
@@ -135,7 +135,6 @@ public:
                 send_read_chunk_ack();
             }
             std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
-            
 
             if (cache_map_.size() > CACHE_SIZE) {
                 std::string oldest_filename = cache_time_map_.begin()->second;
@@ -143,7 +142,6 @@ public:
                 cache_time_map_.erase(cache_time_map_.begin());
             }
         }
-
         std::cout << "FETCHDONE" << std::endl;
     }
 
@@ -169,7 +167,6 @@ public:
                 break;
             }
             process_chunk(buffer, file);
-            std::cout << "Sent chunk ACK from server..." << std::endl;
             send_read_chunk_ack();
         }
         std::cout << "Get " << HyDFSfilename << " to " << localfilename << " successfully" << std::endl;
@@ -545,54 +542,8 @@ int main() {
     try {
         boost::asio::io_context io_context;
         DFSClient client(io_context, COORDINATOR_IP, DFS_PORT);
-
-        // Run io_context in a separate thread
-        std::thread io_thread([&io_context]() {
-            io_context.run();
-        });
-
-        // Read commands from stdin in main thread
-        std::string command;
-        while (true) {
-            std::cout << "Enter command: ";
-            std::getline(std::cin, command);
-            if (command.empty()) {
-                continue;
-            }
-
-            std::istringstream iss(command);
-            std::string cmd;
-            iss >> cmd;
-
-            if (cmd == "get") {
-                std::string HyDFSfilename, localfilename;
-                if (!(iss >> HyDFSfilename >> localfilename)) {
-                    std::cerr << "Invalid arguments for get command." << std::endl;
-                    continue;
-                }
-                client.read_file(HyDFSfilename, localfilename);
-            }
-            else if (cmd == "create") {
-                std::string localfilename, HyDFSfilename;
-                if (!(iss >> localfilename >> HyDFSfilename)) {
-                    std::cerr << "Invalid arguments for create command. Usage: create <localfilename> <HyDFSfilename>" << std::endl;
-                    continue;
-                }
-                client.create_file(localfilename, HyDFSfilename);
-            } 
-            else if (cmd == "exit") {
-                std::cout << "Exiting DFSClient..." << std::endl;
-                break;
-            }
-        }
-
-        // Stop io_context and join thread
-        io_context.stop();
-        io_thread.join();
-
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
-        return 1;
     }
 
     return 0;
