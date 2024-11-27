@@ -21,7 +21,7 @@ op_appendx:
 	$(CXX) src/op_appendx.cpp -o $@
 
 op_counter:
-	$(CXX) src/op_appendx.cpp -o $@	
+	$(CXX) src/op_counter.cpp -o $@	
 
 server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
