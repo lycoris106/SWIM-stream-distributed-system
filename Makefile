@@ -6,7 +6,7 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 
 # all: obj DFSClient DFSServer
-all: obj DFSClient ServiceManager op_split op_appendx op_counter
+all: obj DFSClient StormServer ServiceManager op_split op_appendx op_counter
 
 ServiceManager: obj/ServiceManager.o obj/StormMaster.o obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
