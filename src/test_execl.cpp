@@ -8,15 +8,20 @@
 #include <cstdio>
 
 void process_file() {
-    std::string src_file_name_ = "inw2";
+    std::string src_file_name_ = "input2-dfs";
     std::string local_filename = src_file_name_ + ".local";
     
     pid_t pid = fork();
     if (pid == 0) {  // Child process
+        const char* envp[] = {
+            "PATH=/bin:/usr/bin",
+            nullptr
+        };
         
         // Execute DFSClient with command line arguments
-        execl("./DFSClient", "DFSClient", "get", 
-              src_file_name_.c_str(), local_filename.c_str(), nullptr);
+        execle("./DFSClient", "DFSClient", "get", 
+           src_file_name_.c_str(), local_filename.c_str(), 
+           nullptr, envp);
         std::cerr << "Failed to execute DFS client" << std::endl;
         exit(1);
     } 
