@@ -263,6 +263,9 @@ void ClientSession::send_server_read_end() {
 
 void ClientSession::handle_read_file_chunk_client() {
     std::vector<char> buffer = read_file_chunk(latest_file_stream_, CHUNK_SIZE);
+    std::cout << "Print buffer content: ";
+    std::cout.write(buffer.data(), buffer.size());
+    std::cout << std::endl;
     //send_client_read_length(socket_, buffer);
     if (!buffer.empty()) {
         send_client_read_chunk(socket_, buffer);
@@ -306,6 +309,7 @@ void ClientSession::send_client_read_chunk(std::shared_ptr<tcp::socket> socket, 
     DFSMessage message(CLIENT_READ_CHUNK, std::string(buffer.data(), buffer.size()));
     std::string serialized_message = serialize_message(message);
     serialized_message += '#';
+    std::cout << "send_client_read_chunk" << std::endl;
     auto self(shared_from_this());
     boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
         [this, self, socket](const boost::system::error_code& ec, std::size_t /*length*/) {
@@ -322,6 +326,7 @@ void ClientSession::send_client_read_end(std::shared_ptr<tcp::socket> socket) {
     DFSMessage message(CLIENT_READ_END, "");
     std::string serialized_message = serialize_message(message);
     serialized_message += '#';
+    std::cout << "send_client_read_end" << std::endl;
     auto self(shared_from_this());
     boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
         [self](const boost::system::error_code& ec, std::size_t /*length*/) {

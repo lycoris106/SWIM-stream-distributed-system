@@ -13,12 +13,15 @@ using boost::asio::ip::tcp;
 
 class DFSClient {
 public:
-    DFSClient(boost::asio::io_context& io_context, const std::string& server_ip, unsigned short server_port)
-        : io_context_(io_context) 
+    DFSClient(boost::asio::io_context& io_context, const std::string& server_ip, 
+              unsigned short server_port, bool interactive_mode)
+        : io_context_(io_context)
         , socket_(io_context)
         , server_ip_(server_ip)
         , server_port_(server_port) {
-        read_input();
+        if (interactive_mode) {
+            read_input();
+        }
     }
 
     void create_file(const std::string& localfilename, const std::string& HyDFSfilename) {
@@ -229,6 +232,89 @@ public:
         }
     }
 
+    bool execute_command(const std::string& command) {
+        std::istringstream iss(command);
+        std::string cmd;
+        iss >> cmd;
+
+        if (cmd == "create") {
+            std::string localfilename, HyDFSfilename;
+            if (!(iss >> localfilename >> HyDFSfilename)) {
+                std::cerr << "Invalid arguments for create command. Usage: create <localfilename> <HyDFSfilename>" << std::endl;
+                return false;
+            }
+            create_file(localfilename, HyDFSfilename);
+        } 
+        else if (cmd == "get") {
+            std::string HyDFSfilename, localfilename;
+            if (!(iss >> HyDFSfilename >> localfilename)) {
+                std::cerr << "Invalid arguments for get command. Usage: get <HyDFSfilename> <localfilename>" << std::endl;
+                return false;
+            }
+            read_file(HyDFSfilename, localfilename);
+        } 
+        else if (cmd == "append") {
+            std::string localfilename, HyDFSfilename;
+            if (!(iss >> localfilename >> HyDFSfilename)) {
+                std::cerr << "Invalid arguments for append command. Usage: append <localfilename> <HyDFSfilename>" << std::endl;
+                return false;
+            }
+            append_file(localfilename, HyDFSfilename);
+        }
+        else if (cmd == "merge") {
+            std::string HyDFSfilename;
+            if (!(iss >> HyDFSfilename)) {
+                std::cerr << "Invalid arguments for merge command. Usage: merge <HyDFSfilename>" << std::endl;
+                return false;
+            }
+            merge_file(HyDFSfilename);
+        }
+        else if (cmd == "getfromreplica") {
+            std::string vm_name, HyDFSfilename, localfilename;
+            if (!(iss >> vm_name >> HyDFSfilename >> localfilename)) {
+                std::cerr << "Invalid arguments for getfromreplica command. Usage: getfromreplica <VMname> <HyDFSfilename> <localfilename>" << std::endl;
+                return false;
+            }
+            read_file_from_replica(vm_name, HyDFSfilename, localfilename);
+        }
+        else if (cmd == "multiappend") {
+            std::string filename;
+            if (!(iss >> filename)) {
+                std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <filename> <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
+                return false;
+            }
+
+            std::vector<std::string> tokens;
+            std::string token;
+            while (iss >> token) {
+                tokens.push_back(token);
+            }
+
+            if (tokens.size() & 1) {
+                std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
+                return false;
+            }
+
+            std::vector<std::string> vm_names;
+            std::vector<std::string> local_filenames;
+            for (std::size_t i = 0; i < tokens.size() / 2; i++)
+                vm_names.push_back(tokens[i]);
+            for (std::size_t i = tokens.size() / 2; i < tokens.size(); i++)
+                local_filenames.push_back(tokens[i]);
+
+            multi_append_file(filename, vm_names, local_filenames);
+        }
+        else if (cmd == "exit") {
+            std::cout << "Exiting DFSClient..." << std::endl;
+            return false;
+        }
+        else {
+            std::cerr << "Invalid command: " << cmd << std::endl;
+        }
+
+        return true;
+    }
+
 private:
     boost::asio::io_context& io_context_;
     tcp::socket socket_;
@@ -378,11 +464,11 @@ private:
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_READ_CHUNK) {
-            //std::cout << "Received chunk of size: " << message.content.size() << std::endl;
+            std::cout << "Received chunk of size: " << message.content.size() << std::endl;
             return std::vector<char>(message.content.begin(), message.content.end());
         }
         else if (message.type == CLIENT_READ_END) {
-            //std::cout << "Received end message from server." << std::endl;
+            std::cout << "Received end message from server." << std::endl;
             return {};
         }
         else {
@@ -447,6 +533,8 @@ private:
         }
     }
 
+    
+
     void read_input() {
         std::string command;
         while (true) {
@@ -456,95 +544,34 @@ private:
                 continue;
             }
 
-            std::istringstream iss(command);
-            std::string cmd;
-            iss >> cmd;
-
-            if (cmd == "create") {
-                std::string localfilename, HyDFSfilename;
-                if (!(iss >> localfilename >> HyDFSfilename)) {
-                    std::cerr << "Invalid arguments for create command. Usage: create <localfilename> <HyDFSfilename>" << std::endl;
-                    continue;
-                }
-                create_file(localfilename, HyDFSfilename);
-            } 
-            else if (cmd == "get") {
-                std::string HyDFSfilename, localfilename;
-                if (!(iss >> HyDFSfilename >> localfilename)) {
-                    std::cerr << "Invalid arguments for get command. Usage: get <HyDFSfilename> <localfilename>" << std::endl;
-                    continue;
-                }
-                read_file(HyDFSfilename, localfilename);
-            } 
-            else if (cmd == "append") {
-                std::string localfilename, HyDFSfilename;
-                if (!(iss >> localfilename >> HyDFSfilename)) {
-                    std::cerr << "Invalid arguments for append command. Usage: append <localfilename> <HyDFSfilename>" << std::endl;
-                    continue;
-                }
-                append_file(localfilename, HyDFSfilename);
-            }
-            else if (cmd == "merge") {
-                std::string HyDFSfilename;
-                if (!(iss >> HyDFSfilename)) {
-                    std::cerr << "Invalid arguments for merge command. Usage: merge <HyDFSfilename>" << std::endl;
-                    continue;
-                }
-                merge_file(HyDFSfilename);
-            }
-            else if (cmd == "getfromreplica") {
-                std::string vm_name, HyDFSfilename, localfilename;
-                if (!(iss >> vm_name >> HyDFSfilename >> localfilename)) {
-                    std::cerr << "Invalid arguments for getfromreplica command. Usage: getfromreplica <VMname> <HyDFSfilename> <localfilename>" << std::endl;
-                    continue;
-                }
-                read_file_from_replica(vm_name, HyDFSfilename, localfilename);
-            }
-            else if (cmd == "multiappend") {
-                std::string filename;
-                if (!(iss >> filename)) {
-                    std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <filename> <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
-                    continue;
-                }
-
-                std::vector<std::string> tokens;
-                std::string token;
-                while (iss >> token) {
-                    tokens.push_back(token);
-                }
-
-                if (tokens.size() & 1) {
-                    std::cerr << "Invalid arguments for multiappend command. Usage: multiappend <VMi> ... <VMj> localfiles <localfilenamei> ... <localfilenamej>" << std::endl;
-                    continue;
-                }
-
-                std::vector<std::string> vm_names;
-                std::vector<std::string> local_filenames;
-                for (std::size_t i = 0; i < tokens.size() / 2; i++)
-                    vm_names.push_back(tokens[i]);
-                for (std::size_t i = tokens.size() / 2; i < tokens.size(); i++)
-                    local_filenames.push_back(tokens[i]);
-
-                multi_append_file(filename, vm_names, local_filenames);
-            }
-            else if (cmd == "exit") {
-                std::cout << "Exiting DFSClient..." << std::endl;
+            if (!execute_command(command)) {
                 break;
-            }
-            else {
-                std::cerr << "Invalid command: " << cmd << std::endl;
             }
         }
     }
 };
 
-int main() {
+int main(int argc, char* argv[]) {
     try {
         boost::asio::io_context io_context;
-        DFSClient client(io_context, COORDINATOR_IP, DFS_PORT);
+        bool interactive_mode = (argc == 1); // No args = interactive mode
+        
+        DFSClient client(io_context, COORDINATOR_IP, DFS_PORT, interactive_mode);
+        
+        // If not interactive, execute the command from args
+        if (!interactive_mode && argc >= 2) {
+            // Reconstruct command from arguments
+            std::string command;
+            for (int i = 1; i < argc; i++) {
+                command += argv[i];
+                if (i < argc - 1) command += " ";
+            }
+            client.execute_command(command);
+        }
+        
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;
+        return 1;
     }
-
     return 0;
 }
