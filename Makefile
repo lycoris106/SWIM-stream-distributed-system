@@ -54,7 +54,7 @@ DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/Clie
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormServer ServerManager op_split op_appendx op_counter
+	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClientMain DFSServer StormMaster StormServer ServiceManager op_split op_appendx op_counter
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
