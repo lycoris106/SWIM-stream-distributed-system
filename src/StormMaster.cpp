@@ -11,6 +11,7 @@
 
 #include "StormMessage.hpp"
 #include "StormMaster.hpp"
+#include "DFSClient.cpp"
 
 using boost::asio::ip::tcp;
 
@@ -310,35 +311,27 @@ void StormMaster::wait_for_acks() {
 
 void StormMaster::process_file() {
     std::string local_filename = src_file_name_ + ".local";
-    
-    pid_t pid = fork();
-    if (pid == 0) {  // Child process
-        
-        execl("./DFSClient", "DFSClient", "get", 
-              src_file_name_.c_str(), local_filename.c_str(), nullptr);
-        std::cerr << "Failed to execute DFS client" << std::endl;
-        exit(1);
-    } 
-    else if (pid > 0) {  // Parent process
-        int status;
-        waitpid(pid, &status, 0);
-        
-        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            std::ifstream infile(local_filename);
-            if (!infile.is_open()) {
-                std::cerr << "Failed to open local file: " << local_filename << std::endl;
-                return;
-            }
 
-            send_file_lines(infile);
-            
-            infile.close();
-            std::remove(local_filename.c_str());
-        } else {
-            std::cerr << "DFSClient failed with status " << WEXITSTATUS(status) << std::endl;
+    // Create DFSClient instance directly
+    boost::asio::io_context& io = io_context_;  // Use Master's io_context
+    DFSClient client(io, COORDINATOR_IP, DFS_PORT, false);  // non-interactive mode
+
+    try {
+        // Execute get command directly
+        client.read_file(src_file_name_, local_filename);
+
+        std::ifstream infile(local_filename);
+        if (!infile.is_open()) {
+            std::cerr << "Failed to open local file: " << local_filename << std::endl;
+            return;
         }
-    } else {
-        std::cerr << "Fork failed" << std::endl;
+
+        send_file_lines(infile);
+        
+        infile.close();
+        std::remove(local_filename.c_str());
+    } catch (const std::exception& e) {
+        std::cerr << "DFS operation failed: " << e.what() << std::endl;
     }
 }
 

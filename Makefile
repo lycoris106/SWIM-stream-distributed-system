@@ -6,9 +6,9 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 
 # all: obj DFSClient DFSServer
-all: obj DFSClient StormServer ServiceManager op_split op_appendx op_counter
+all: obj StormServer ServiceManager op_split op_appendx op_counter DFSClientMain
 
-ServiceManager: obj/ServiceManager.o obj/StormMaster.o obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
+ServiceManager: obj/ServiceManager.o obj/StormMaster.o obj/DFSClient.o obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 StormMaster: obj/StormMaster.o obj/SWIM_server.o
@@ -44,7 +44,10 @@ SWIM_server: obj/SWIM_server.o
 SWIM_server_test: obj/SWIM_server_test.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
-DFSClient: obj/DFSClient.o
+# DFSClient: obj/DFSClient.o
+# 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
+
+DFSClientMain: obj/DFSClient.o obj/DFSClientMain.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
@@ -69,6 +72,7 @@ obj/DFSServer.o: src/DFSServer.cpp src/DFSServer.hpp src/SWIM_server.hpp src/DFS
 obj/StormMaster.o: src/StormMaster.cpp src/StormMaster.hpp src/StormMessage.hpp src/SWIM_server.hpp
 obj/StormServer.o: src/StormServer.cpp src/StormMessage.hpp 
 obj/ServerManager.o: src/ServerManager.cpp
+obj/DFSClientMain.o: src/DFSClientMain.cpp
 
 obj:
 	mkdir -p obj
