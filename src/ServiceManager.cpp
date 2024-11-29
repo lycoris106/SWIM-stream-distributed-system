@@ -56,13 +56,14 @@ int main(int argc, char* argv[]) {
         auto work_guard = boost::asio::make_work_guard(io_context);
 
         if (argc > 1 && std::string(argv[1]) == "DFSServer") {
-            // Only run DFS Server
             std::cout << "Running only DFSServer..." << std::endl;
             SWIM_server swim_server(io_context, DFS_PORT);
             DFSServer dfs_server(io_context, DFS_PORT, swim_server);
+
             read_input(input_stream, input_buffer, &dfs_server, nullptr);
+            
             io_context.run();
-        } 
+        }
         else if (argc > 1 && std::string(argv[1]) == "StormMaster") {
             // Only run Storm Master
             std::cout << "Running only StormMaster..." << std::endl;

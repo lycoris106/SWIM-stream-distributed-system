@@ -2,6 +2,8 @@
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include <thread>
+#include <chrono>
 #include "DFSCommon.hpp"
 #include "DFSMessage.hpp"
 
@@ -20,6 +22,7 @@ public:
         , server_ip_(server_ip)
         , server_port_(server_port) {
         if (interactive_mode) {
+            std::cout << "interactive mode" << std::endl;
             read_input();
         }
     }
@@ -56,6 +59,7 @@ public:
 
         send_end_message();
         wait_for_write_ack();
+        std::cout << "CREATEDONE" << std::endl;
     }
 
     void append_file(const std::string& localfilename, const std::string& HyDFSfilename) {
@@ -448,27 +452,40 @@ private:
     }
 
     std::vector<char> receive_chunk_message() {
-        // Read the prefix length
-        // uint32_t length;
-        // boost::asio::read(socket_, boost::asio::buffer(&length, sizeof(length)));
 
         boost::asio::streambuf buffer;
-        // boost::asio::read(socket_, buffer, boost::asio::transfer_exactly(ntohl(length)));
-        // std::istream is(&buffer);
-        // std::string data(length, '\0');
-        // is.read(&data[0], length);
+        std::cout << "Starting read_until..." << std::endl;
+    
+        // char peek_buffer[1024];
+        // size_t bytes_available = socket_.available();
+        // std::cout << "Available bytes before read: " << bytes_available << std::endl;
+        
+        // size_t bytes = socket_.receive(boost::asio::buffer(peek_buffer, sizeof(peek_buffer)));
+        // std::cout << "Received " << bytes << " bytes" << std::endl;
+        // std::cout << "First 50 bytes: ";
+        // for (size_t i = 0; i < std::min(bytes, size_t(50)); i++) {
+        //     if (peek_buffer[i] == '#') {
+        //         std::cout << "[#]";
+        //     } else {
+        //         std::cout << (isprint(peek_buffer[i]) ? peek_buffer[i] : '.');
+        //     }
+        // }
+        // std::cout << std::endl;
+
+        // std::cout << "Reading chunk message from server." << std::endl;
         boost::asio::read_until(socket_, buffer, '#');
+        std::cout << "read_until completed." << std::endl;
         std::istream is(&buffer);
         std::string data;
         std::getline(is, data, '#');
 
         DFSMessage message = deserialize_message(data);
         if (message.type == CLIENT_READ_CHUNK) {
-            std::cout << "Received chunk of size: " << message.content.size() << std::endl;
+            // std::cout << "Received chunk of size: " << message.content.size() << std::endl;
             return std::vector<char>(message.content.begin(), message.content.end());
         }
         else if (message.type == CLIENT_READ_END) {
-            std::cout << "Received end message from server." << std::endl;
+            // std::cout << "Received end message from server." << std::endl;
             return {};
         }
         else {
@@ -552,15 +569,16 @@ private:
 };
 
 int main(int argc, char* argv[]) {
-    extern char **environ;
-    for (char **env = environ; *env != nullptr; env++) {
-        std::cout << "ENV: " << *env << std::endl;
-    }
+    // extern char **environ;
+    // for (char **env = environ; *env != nullptr; env++) {
+    //     std::cout << "ENV: " << *env << std::endl;
+    // }
     
     try {
         std::cout << "DFSClient starting. PID: " << getpid() 
                   << " Parent PID: " << getppid() << std::endl;
         boost::asio::io_context io_context;
+        // auto work_guard = boost::asio::make_work_guard(io_context);
         bool interactive_mode = (argc == 1); // No args = interactive mode
         
         DFSClient client(io_context, COORDINATOR_IP, DFS_PORT, interactive_mode);
@@ -575,7 +593,11 @@ int main(int argc, char* argv[]) {
             }
             std::cout << "Non interactive mode, command: " << command << std::endl; 
             client.execute_command(command);
+
+            // io_context.stop();
         }
+
+        io_context.run();
         
     } catch (std::exception& e) {
         std::cerr << e.what() << std::endl;

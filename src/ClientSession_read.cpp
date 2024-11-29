@@ -309,11 +309,12 @@ void ClientSession::send_client_read_chunk(std::shared_ptr<tcp::socket> socket, 
     DFSMessage message(CLIENT_READ_CHUNK, std::string(buffer.data(), buffer.size()));
     std::string serialized_message = serialize_message(message);
     serialized_message += '#';
-    std::cout << "send_client_read_chunk" << std::endl;
+    std::cout << "send_client_read_chunk" << serialized_message << std::endl;
     auto self(shared_from_this());
     boost::asio::async_write(*socket, boost::asio::buffer(serialized_message),
         [this, self, socket](const boost::system::error_code& ec, std::size_t /*length*/) {
             if (!ec) {
+                std::cout << "client_read_chunk sent" << std::endl;
                 read_message();
             }
             else {
