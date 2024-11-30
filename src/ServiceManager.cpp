@@ -77,6 +77,7 @@ int main(int argc, char* argv[]) {
             SWIM_server swim_server(io_context, DFS_PORT);
             DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
             StormWorker storm_worker(io_context, WORKER_STAGE1_PORT, WORKER_RESULT_PORT, WORKER_STAGE2_PORT);  // Use WORKER_PORT
+            read_input(input_stream, input_buffer, &dfs_server, nullptr);
             io_context.run();
         }
 

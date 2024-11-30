@@ -7,7 +7,10 @@ DFSServer::DFSServer(boost::asio::io_context& io_context, unsigned short port, S
     : io_context_(io_context),
       acceptor_(io_context, tcp::endpoint(tcp::v4(), port)),
       swim_server_(swim_server),
-      input_stream_(io_context, ::dup(STDIN_FILENO)) {
+      input_stream_(io_context, ::dup(STDIN_FILENO)), 
+      member_callback_([](const std::vector<Member>&) {}), 
+      join_callback_([](const Member&) {}),
+      failure_callback_([](const Member&) {}) {
         swim_server_.registerMemberCallback([this](const std::vector<Member>& members) {
         this->memberCallback(members);
     });
