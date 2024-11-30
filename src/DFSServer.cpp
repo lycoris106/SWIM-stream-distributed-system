@@ -47,11 +47,15 @@ void DFSServer::memberCallback(const std::vector<Member>& members) {
         unsigned int hashed_value = SHA1(member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port()));
         member_map_[hashed_value] = member;
     }
+    
+    member_callback_(members);
 }
 
 void DFSServer::joinCallback(const Member& member) {
     unsigned int hashed_value = SHA1(member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port()));
     member_map_[hashed_value] = member;
+
+    join_callback_(member);
 }
 
 void DFSServer::failureCallback(const Member& member) {
@@ -89,7 +93,7 @@ void DFSServer::failureCallback(const Member& member) {
     }
     member_map_.erase(failed_hash);
 
-    
+    failure_callback_(member);
 }
 // Helper function to get predecessor's hash
 unsigned int DFSServer::get_predecessor_hash(unsigned int cur_hash) {
@@ -184,6 +188,18 @@ void DFSServer::process_command(const std::string& line) {
     else
         std::cout << "Invalid command" << std::endl;
 
+}
+
+void DFSServer::registerMemberCallback(std::function<void(const std::vector<Member>&)> callback) {
+    member_callback_ = callback;
+}
+
+void DFSServer::registerJoinCallback(std::function<void(const Member&)> callback) {
+    join_callback_ = callback;
+}
+
+void DFSServer::registerFailureCallback(std::function<void(const Member&)> callback) {
+    failure_callback_ = callback;
 }
 
 

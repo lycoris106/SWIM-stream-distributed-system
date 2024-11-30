@@ -6,15 +6,15 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 
 # all: obj DFSClient DFSServer
-all: obj StormServer ServiceManager op_split op_appendx op_counter DFSClientMain
+all: obj ServiceManager op_split op_appendx op_counter DFSClientMain
 
-ServiceManager: obj/ServiceManager.o obj/StormMaster.o obj/DFSClient.o obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
+ServiceManager: obj/ServiceManager.o obj/StormMaster.o obj/StormWorker.o obj/DFSClient.o obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
-StormMaster: obj/StormMaster.o obj/SWIM_server.o
+StormMaster: obj/StormMaster.o obj/DFSServer.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
-StormServer: obj/StormServer.o
+StormWorker: obj/StormWorker.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 op_split: src/op_split.cpp
@@ -54,7 +54,7 @@ DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/Clie
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormServer ServerManager op_split op_appendx op_counter
+	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormWorker ServiceManager op_split op_appendx op_counter DFSClientMain
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<
@@ -69,8 +69,8 @@ obj/ClientSession_read.o: src/ClientSession_read.cpp src/ClientSession.hpp src/D
 obj/ClientSession_merge.o: src/ClientSession_merge.cpp src/ClientSession.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSClient.o: src/DFSClient.cpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSServer.o: src/DFSServer.cpp src/DFSServer.hpp src/SWIM_server.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp src/ClientSession.hpp
-obj/StormMaster.o: src/StormMaster.cpp src/StormMaster.hpp src/StormMessage.hpp src/SWIM_server.hpp
-obj/StormServer.o: src/StormServer.cpp src/StormMessage.hpp 
+obj/StormMaster.o: src/StormMaster.cpp src/StormMaster.hpp src/StormMessage.hpp src/DFSServer.hpp
+obj/StormWorker.o: src/StormWorker.cpp src/StormWorker.hpp src/StormMessage.hpp 
 obj/ServerManager.o: src/ServerManager.cpp
 obj/DFSClientMain.o: src/DFSClientMain.cpp
 

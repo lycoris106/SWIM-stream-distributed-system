@@ -12,9 +12,9 @@
 #include <boost/serialization/shared_ptr.hpp>
 
 #define MASTER_PORT 5550
-#define STAGE1_PORT 5551
-#define RESULT_PORT 6551
-#define STAGE2_PORT 7551
+#define WORKER_STAGE1_PORT 5551
+#define WORKER_RESULT_PORT 6551
+#define WORKER_STAGE2_PORT 7551
 
 
 enum StormMessageType {

@@ -1,0 +1,260 @@
+#include "StormWorker.hpp"
+
+StormWorker::StormWorker(boost::asio::io_context& io_context, int stage1_data_port, int stage1_result_port, int stage2_data_port):
+    io_context_(io_context),
+    result_acceptor_(io_context, tcp::endpoint(tcp::v4(), stage1_result_port)) {
+    
+    data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_data_port));
+    data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_data_port));
+
+    accept_data1();
+    accept_data2();
+    accept_result();
+}
+
+StormWorker::~StormWorker() {
+    io_context_.stop();
+    if (stage2_thread.joinable()) {
+        stage2_thread.join();
+    }
+}
+
+void StormWorker::accept_data1() {
+    auto conn = std::make_shared<tcp::socket>(io_context_);
+    data_acceptors_[0].async_accept(*conn, 
+        [this, conn](boost::system::error_code ec) {
+            if (!ec) {
+                std::cout << "Stage1 data connection from master: " 
+                            << conn->remote_endpoint() << std::endl;
+                read_data(1, conn);
+            }
+            // accept_data1();
+        });
+}
+
+void StormWorker::accept_data2() {
+    auto conn = std::make_shared<tcp::socket>(io_context_);
+    data_acceptors_[1].async_accept(*conn, 
+        [this, conn](boost::system::error_code ec) {
+            if (!ec) {
+                std::cout << "Stage2 data connection from master: " 
+                            << conn->remote_endpoint() << std::endl;
+                // Pass the connection to the Stage2 thread
+                stage2_data_socket_ = conn;
+
+                start_stage2_thread();
+            }
+            accept_data2();
+        });
+}
+    
+void StormWorker::start_stage2_thread() {
+    try {
+        stage2_thread = std::thread([this]() {
+            std::cout << "Stage2 thread started" << std::endl;
+            read_data(2, stage2_data_socket_);
+            io_context_.run();
+        });
+    } catch (const std::exception& e) {
+        std::cerr << "Exception starting Stage2 thread: " << e.what() << std::endl;
+    }
+}
+
+void StormWorker::accept_result() {
+    auto conn = std::make_shared<tcp::socket>(io_context_);
+    result_acceptor_.async_accept(*conn, 
+        [this, conn](boost::system::error_code ec) {
+            if (!ec) {
+                std::cout << "Stage1 result connection from master: " 
+                            << conn->remote_endpoint() << std::endl;
+                result_socket_ = conn;
+            }
+            // accept_result();
+        });
+}
+
+void StormWorker::read_data(int stage, std::shared_ptr<tcp::socket> conn) {
+    auto buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(*conn, *buffer, '\n',
+        [this, conn, stage, buffer](boost::system::error_code ec, std::size_t) {
+            if (!ec) {
+                std::istream is(buffer.get());
+                std::string message_line;
+                std::getline(is, message_line);
+
+                if (!message_line.empty()) {
+                    auto message = deserialize_storm_msg(message_line);
+                    handle_message(stage, conn, message);
+                }
+
+                read_data(stage, conn);
+            }
+        });
+}
+
+void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, const StormMessage& message) {
+    switch (message.type) {
+        case START:
+            std::cout << "Received Stage" << stage 
+                        << " START command with operation: " 
+                        << message.content << std::endl;
+            op_filenames_[stage] = message.content;
+            if (stage == 2) {
+                output_filename_ = message.key;
+                stage2_output_file_.open(output_filename_, std::ios::app);
+            }
+            send_ack(conn);
+            break;
+        case DATA:
+            std::cout << "Received Stage" << stage << " DATA: key=" 
+                        << message.key << ", value=" << message.content << std::endl;
+            send_ack(conn);
+            run_op(stage, message);
+            
+            break;
+        case DATA_END: {
+            std::cout << "Received Stage" << stage << " DATA_END signal" << std::endl;
+            if (stage == 1) {
+                send_result_end();
+            } 
+            // else if (stage == 2 && stage2_output_file_.is_open()) {
+                // stage2_output_file_.close();
+            // }
+            send_ack(conn);
+            break;
+        }
+        default: 
+            std::cerr << "Unknown message type received: " << message.type << std::endl;
+            break;
+    }
+}
+
+void StormWorker::send_ack(std::shared_ptr<tcp::socket> conn) {
+    auto ack_msg = std::make_shared<StormMessage>(STORM_ACK, "", "Acknowledged");
+    auto serialized_msg = std::make_shared<std::string>(serialize_storm_msg(*ack_msg) + "\n");
+    
+    boost::asio::async_write(
+        *conn, 
+        boost::asio::buffer(*serialized_msg),
+        [serialized_msg](boost::system::error_code ec, std::size_t) {
+            if (ec) {
+                std::cerr << "Error sending ACK: " << ec.message() << std::endl;
+            }
+        }
+    );
+}
+
+void StormWorker::send_result_end() {
+    if (result_socket_) {
+        StormMessage end_msg(RESULT_END, "", "");
+        std::string serialized = serialize_storm_msg(end_msg);
+        boost::asio::write(*result_socket_, boost::asio::buffer(serialized + "\n"));
+        std::cout << "Sent RESULT_END to master" << std::endl;
+    }
+}
+
+void StormWorker::run_op(int stage, const StormMessage& message) {
+
+    // Fork a child to run operation file
+    int input_pipe[2];
+    int output_pipe[2];
+    
+    if (pipe(input_pipe) == -1 || pipe(output_pipe) == -1) {
+        std::cerr << "Pipe creation failed" << std::endl;
+        return;
+    }
+
+    pid_t pid = fork();
+    if (pid == -1) {
+        std::cerr << "Fork failed" << std::endl;
+        return;
+    }
+
+    if (pid == 0) {  // Child process
+        close(input_pipe[1]);
+        close(output_pipe[0]);
+
+        dup2(input_pipe[0], STDIN_FILENO);
+        close(input_pipe[0]);
+
+        dup2(output_pipe[1], STDOUT_FILENO);
+        close(output_pipe[1]);
+
+        execl(op_filenames_[stage].c_str(), op_filenames_[stage].c_str(), nullptr);
+        std::cerr << "Exec failed" << std::endl;
+        exit(1);
+
+    } else {  // Parent process
+        close(input_pipe[0]);
+        close(output_pipe[1]);
+
+        // Write input
+        std::string input = message.key + "|" + message.content + "\n";
+        write(input_pipe[1], input.c_str(), input.length());
+        close(input_pipe[1]);
+
+        // Read results
+        FILE* fp = fdopen(output_pipe[0], "r");
+        char* line = nullptr;
+        size_t len = 0;
+        ssize_t read;
+
+        while ((read = getline(&line, &len, fp)) != -1) {
+            std::string result_line(line, read);
+            if (!result_line.empty() && result_line.back() == '\n') {
+                result_line.pop_back();
+            }
+
+            if (stage == 1) {
+                send_result_to_master(result_line);
+            } else if (stage == 2 && stage2_output_file_.is_open()) {
+                stage2_output_file_ << result_line << std::endl;
+            }
+        }
+
+        free(line);
+        fclose(fp);
+        close(output_pipe[0]);
+
+        int status;
+        waitpid(pid, &status, 0);
+    }
+}
+
+void StormWorker::send_result_to_master(const std::string& result_line) {
+    size_t delimiter_pos = result_line.find('|');
+    if (delimiter_pos != std::string::npos && result_socket_) {
+        std::string key = result_line.substr(0, delimiter_pos);
+        std::string value = result_line.substr(delimiter_pos + 1);
+        
+        StormMessage result_msg(RESULT, key, value);
+        std::string serialized_msg = serialize_storm_msg(result_msg);
+        
+        // Send result synchronously
+        boost::system::error_code ec;
+        boost::asio::write(*result_socket_, 
+                        boost::asio::buffer(serialized_msg + "\n"), 
+                        ec);
+        
+        if (!ec) {
+            // Wait for ACK synchronously
+            auto buffer = std::make_shared<boost::asio::streambuf>();
+            boost::asio::read_until(*result_socket_, *buffer, '\n', ec);
+
+            if (!ec) {
+                std::istream is(buffer.get());
+                std::string ack_line;
+                std::getline(is, ack_line);
+                auto ack_msg = deserialize_storm_msg(ack_line);
+
+                if (ack_msg.type != STORM_ACK) {
+                    std::cerr << "Unexpected message type received instead of ACK" << std::endl;
+                }
+            } else {
+                std::cerr << "Error waiting for ACK: " << ec.message() << std::endl;
+            }
+        } else {
+            std::cerr << "Error sending result: " << ec.message() << std::endl;
+        }
+    }
+}

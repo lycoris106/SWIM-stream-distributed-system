@@ -16,24 +16,20 @@
 using boost::asio::ip::tcp;
 
 
-StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short port, SWIM_server& swim_server):
+StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short port, DFSServer& dfsServer):
     io_context_(io_context),
     acceptor_(io_context, tcp::endpoint(tcp::v4(), port)),
-    input_stream_(io_context, ::dup(STDIN_FILENO)),
-    swim_server_(swim_server) {
-
-    // swim_server_.registerMemberCallback([this](const std::vector<Member>& members) {
-    //     this->memberCallback(members);
-    // });
-    // swim_server_.registerJoinCallback([this](const Member& member) {
-    //     this->joinCallback(member);
-    // });
-    // swim_server_.registerFailureCallback([this](const Member& member) {
-    //     this->failureCallback(member);
-    // });
-
-    
-    // read_input();
+    input_stream_(io_context, ::dup(STDIN_FILENO)) {
+    dfsServer.registerMemberCallback([this](const std::vector<Member>& members) {
+        this->memberCallback(members);
+    });
+    dfsServer.registerJoinCallback([this](const Member& member) {
+        this->joinCallback(member);
+    });
+    dfsServer.registerFailureCallback([this](const Member& member) {
+        this->failureCallback(member);
+    });
+    local_member_ = dfsServer.get_local_member();
 }
 
 StormMaster::~StormMaster() {
@@ -43,25 +39,25 @@ StormMaster::~StormMaster() {
     }
 }
 
-
-
 void StormMaster::memberCallback(const std::vector<Member>& members) {
-    member_map_.clear();
-    for (const Member& member : members) {
-        std::string ip_port = member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port());
-        member_map_[ip_port] = member;
-    }
+    std::lock_guard<std::mutex> lock(member_list_mutex_);
+    member_list_ = members;
 }
 
 void StormMaster::joinCallback(const Member& member) {
-    std::string ip_port = member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port());
-    member_map_[ip_port] = member;
+    std::lock_guard<std::mutex> lock(member_list_mutex_);
+    auto it = std::find_if(member_list_.begin(), member_list_.end(),
+        [&member](const Member& m) { return m.endpoint == member.endpoint; });
+    if (it == member_list_.end()) {
+        member_list_.push_back(member);
+    }
 }
 
 void StormMaster::failureCallback(const Member& member) {
-    // TODO
-    std::string ip_port = member.endpoint.address().to_string() + ":" + std::to_string(member.endpoint.port());
-    member_map_.erase(ip_port);
+    std::lock_guard<std::mutex> lock(member_list_mutex_);
+    member_list_.erase(std::remove_if(member_list_.begin(), member_list_.end(),
+        [&member](const Member& m) { return m.endpoint == member.endpoint; }),
+        member_list_.end());
 }
 
 void StormMaster::select_servers() {
@@ -92,18 +88,18 @@ void StormMaster::connect_to_servers() {
     // Connect to all servers
     for (size_t i = 0; i < total_servers; i++) {
         const auto& server = stormServers_[i];
-        // auto conn = std::make_shared<Connection>(io_context_, server+':'+ std::to_string(STAGE1_PORT));
+        // auto conn = std::make_shared<Connection>(io_context_, server+':'+ std::to_string(WORKER_STAGE1_PORT));
         std::shared_ptr<Connection> conn;
         std::string data_port;
         if (i < stage1_count) {
-            data_port = std::to_string(STAGE1_PORT);
+            data_port = std::to_string(WORKER_STAGE1_PORT);
             conn = std::make_shared<Connection>(io_context_, server + ':' + data_port);
         } else {
-            data_port = std::to_string(STAGE2_PORT);
+            data_port = std::to_string(WORKER_STAGE2_PORT);
             conn = std::make_shared<Connection>(io_context_, server + ':' + data_port);
         }
         // Parse endpoint string
-        // std::string data_port = (i < stage1_count) ? std::to_string(STAGE1_PORT) : std::to_string(STAGE2_PORT);
+        // std::string data_port = (i < stage1_count) ? std::to_string(WORKER_STAGE1_PORT) : std::to_string(WORKER_STAGE2_PORT);
 
         
         try {
@@ -113,7 +109,7 @@ void StormMaster::connect_to_servers() {
 
             if (i < stage1_count) {
                 // Connection for stage1 contains an additional result socket
-                auto result_endpoints = resolver.resolve(server, std::to_string(RESULT_PORT));
+                auto result_endpoints = resolver.resolve(server, std::to_string(WORKER_RESULT_PORT));
                 boost::asio::connect(conn->result_socket, result_endpoints);
                 stage1_connections_.push_back(conn);
                 std::cout << "Connected to Stage1 server at " << server << std::endl;
@@ -135,8 +131,6 @@ void StormMaster::connect_to_servers() {
         }
         io_context_.run();
     });
-
-
 }
 
 void StormMaster::start_reading_results(std::shared_ptr<Connection> conn) {

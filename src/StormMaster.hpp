@@ -10,7 +10,7 @@
 #include <mutex>
 
 #include "StormMessage.hpp"
-#include "SWIM_server.hpp"  
+#include "DFSServer.hpp"  
 #include "DFSCommon.hpp"
 
 
@@ -31,7 +31,7 @@ struct Connection {
 
 class StormMaster {
 public:
-    StormMaster(boost::asio::io_context& io_context, unsigned short port, SWIM_server& swim_server);
+    StormMaster(boost::asio::io_context& io_context, unsigned short port, DFSServer& dfsServer);
     ~StormMaster();
 
     void process_command(const std::string& command);
@@ -43,12 +43,14 @@ private:
     boost::asio::streambuf input_buffer_;
     int num_tasks_;
 
-    SWIM_server& swim_server_;
-    std::map<std::string, Member> member_map_;
+    std::vector<Member> member_list_;
+    std::mutex member_list_mutex_;
+    Member local_member_;
 
     std::vector<std::shared_ptr<Connection>> stage1_connections_;
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::vector<std::shared_ptr<Connection>> connections_;
+    std::mutex connections_mutex;
 
     std::vector<std::string> stormServers_;
     std::vector<int> dataPorts_;
@@ -58,7 +60,6 @@ private:
     std::string op2_filename_;  // For stage 2
     std::string src_file_name_;
     std::string dst_file_name_;
-    std::mutex connections_mutex;
 
     std::thread result_thread;
 
@@ -81,8 +82,6 @@ private:
     void send_file_lines(std::ifstream& infile);
     void send_data_end();
     
-
-
     // void read_input();
 };
 
