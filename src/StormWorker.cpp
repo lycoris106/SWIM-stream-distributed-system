@@ -28,7 +28,7 @@ void StormWorker::accept_data1() {
                             << conn->remote_endpoint() << std::endl;
                 read_data(1, conn);
             }
-            // accept_data1();
+            accept_data1();
         });
 }
 
@@ -40,9 +40,10 @@ void StormWorker::accept_data2() {
                 std::cout << "Stage2 data connection from master: " 
                             << conn->remote_endpoint() << std::endl;
                 // Pass the connection to the Stage2 thread
-                stage2_data_socket_ = conn;
+                // stage2_data_socket_ = conn;
 
-                start_stage2_thread();
+                // start_stage2_thread();
+                read_data(2, conn);
             }
             accept_data2();
         });
@@ -69,7 +70,7 @@ void StormWorker::accept_result() {
                             << conn->remote_endpoint() << std::endl;
                 result_socket_ = conn;
             }
-            // accept_result();
+            accept_result();
         });
 }
 
