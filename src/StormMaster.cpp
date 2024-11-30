@@ -11,7 +11,6 @@
 
 #include "StormMessage.hpp"
 #include "StormMaster.hpp"
-#include "DFSClient.cpp"
 
 using boost::asio::ip::tcp;
 
@@ -30,6 +29,7 @@ StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short por
         this->failureCallback(member);
     });
     local_member_ = dfsServer.get_local_member();
+    dfs_client_ = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
 }
 
 StormMaster::~StormMaster() {
@@ -84,6 +84,8 @@ void StormMaster::select_servers() {
 void StormMaster::connect_to_servers() {
     size_t total_servers = num_tasks_ * 2;
     size_t stage1_count = num_tasks_;
+    stage1_connections_.clear();
+    stage2_connections_.clear();
 
     // Connect to all servers
     for (size_t i = 0; i < total_servers; i++) {
@@ -131,6 +133,7 @@ void StormMaster::connect_to_servers() {
         }
         io_context_.run();
     });
+    result_thread.detach();
 }
 
 void StormMaster::start_reading_results(std::shared_ptr<Connection> conn) {
@@ -306,13 +309,9 @@ void StormMaster::wait_for_acks() {
 void StormMaster::process_file() {
     std::string local_filename = src_file_name_ + ".local";
 
-    // Create DFSClient instance directly
-    boost::asio::io_context& io = io_context_;  // Use Master's io_context
-    DFSClient client(io, COORDINATOR_IP, DFS_PORT, false);  // non-interactive mode
-
     try {
         // Execute get command directly
-        client.read_file(src_file_name_, local_filename);
+        dfs_client_->read_file(src_file_name_, local_filename);
 
         std::ifstream infile(local_filename);
         if (!infile.is_open()) {

@@ -40,10 +40,10 @@ void StormWorker::accept_data2() {
                 std::cout << "Stage2 data connection from master: " 
                             << conn->remote_endpoint() << std::endl;
                 // Pass the connection to the Stage2 thread
-                // stage2_data_socket_ = conn;
+                stage2_data_socket_ = conn;
 
-                // start_stage2_thread();
-                read_data(2, conn);
+                start_stage2_thread();
+                // read_data(2, conn);
             }
             accept_data2();
         });
@@ -52,10 +52,15 @@ void StormWorker::accept_data2() {
 void StormWorker::start_stage2_thread() {
     try {
         stage2_thread = std::thread([this]() {
-            std::cout << "Stage2 thread started" << std::endl;
-            read_data(2, stage2_data_socket_);
-            io_context_.run();
+            try {
+                std::cout << "Stage2 thread started" << std::endl;
+                read_data(2, stage2_data_socket_);
+                io_context_.run();
+            } catch (const std::exception& e) {
+                std::cerr << "Exception in Stage2 thread: " << e.what() << std::endl;
+            }
         });
+        stage2_thread.detach(); // Detach the thread to avoid issues with thread management
     } catch (const std::exception& e) {
         std::cerr << "Exception starting Stage2 thread: " << e.what() << std::endl;
     }
@@ -102,6 +107,8 @@ void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, c
             op_filenames_[stage] = message.content;
             if (stage == 2) {
                 output_filename_ = message.key;
+                if (stage2_output_file_.is_open())
+                    stage2_output_file_.close();
                 stage2_output_file_.open(output_filename_, std::ios::app);
             }
             send_ack(conn);

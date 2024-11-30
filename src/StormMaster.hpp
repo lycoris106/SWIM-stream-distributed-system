@@ -12,6 +12,7 @@
 #include "StormMessage.hpp"
 #include "DFSServer.hpp"  
 #include "DFSCommon.hpp"
+#include "DFSClient.cpp"
 
 
 using boost::asio::ip::tcp;
@@ -62,6 +63,8 @@ private:
     std::string dst_file_name_;
 
     std::thread result_thread;
+
+    std::shared_ptr<DFSClient> dfs_client_;
 
     void memberCallback(const std::vector<Member>& members);
     void joinCallback(const Member& member);
