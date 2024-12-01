@@ -3,6 +3,7 @@
 #include <fstream>
 #include <memory>
 #include <sys/wait.h>
+#include <filesystem>
 
 #include "StormMessage.hpp"
 
@@ -25,7 +26,6 @@ private:
     std::string output_filename_;
     
     std::thread stage2_thread;
-
 
     void accept_data1();
     void accept_data2();

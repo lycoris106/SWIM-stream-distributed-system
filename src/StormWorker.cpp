@@ -107,6 +107,9 @@ void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, c
             op_filenames_[stage] = message.content;
             if (stage == 2) {
                 output_filename_ = message.key;
+                if (std::filesystem::exists(output_filename_)) {
+                    std::filesystem::remove(output_filename_);
+                }
                 if (stage2_output_file_.is_open())
                     stage2_output_file_.close();
                 stage2_output_file_.open(output_filename_, std::ios::app);

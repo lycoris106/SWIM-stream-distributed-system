@@ -44,48 +44,54 @@ private:
     boost::asio::streambuf input_buffer_;
     int num_tasks_;
 
-    std::vector<Member> member_list_;
-    std::mutex member_list_mutex_;
+    std::vector<std::pair<Member, int>> member_state_;
+    std::mutex member_state__mutex_;
     Member local_member_;
 
     std::vector<std::shared_ptr<Connection>> stage1_connections_;
+    std::mutex stage1_connections_mutex;
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
+    std::mutex stage2_connections_mutex;
     std::vector<std::shared_ptr<Connection>> connections_;
     std::mutex connections_mutex;
 
     std::vector<std::string> stormServers_;
-    std::vector<int> dataPorts_;
-    std::vector<int> resultPorts_;
 
     std::string op1_filename_;  // For stage 1
     std::string op2_filename_;  // For stage 2
     std::string src_file_name_;
     std::string dst_file_name_;
 
-    std::thread result_thread;
+    std::thread result_thread_;
 
     std::shared_ptr<DFSClient> dfs_client_;
 
     void memberCallback(const std::vector<Member>& members);
     void joinCallback(const Member& member);
     void failureCallback(const Member& member);
+    Member find_available_server(int stage);
 
-    void select_servers();
-    void connect_to_servers();
+    void init_stream_processing();
+    bool schedule_task(int stage, int index);
+    bool connect_to_worker(const Member& member, int stage, int index);
+    void send_start_message(std::shared_ptr<Connection> conn, int stage);
+
+    void process_file();
+    void send_file_lines(std::ifstream& infile);
+    void send_data_end();
+
     void start_reading_results(std::shared_ptr<Connection> conn);
     void handle_stage2_response(
         tcp::socket& data_socket,
         std::shared_ptr<boost::asio::streambuf> stage2_buffer,
         std::shared_ptr<Connection> conn);
-
-    void send_start_message();
-    void wait_for_acks();
-
-    void process_file();
-    void send_file_lines(std::ifstream& infile);
-    void send_data_end();
     
     // void read_input();
+
+    void select_servers();
+    void connect_to_servers();
+    void send_start_message();
+    void wait_for_acks();
 };
 
 #endif  // STORM_MASTER_HPP
