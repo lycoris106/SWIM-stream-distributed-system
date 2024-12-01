@@ -67,12 +67,12 @@ obj/ClientSession_common.o: src/ClientSession_common.cpp src/ClientSession.hpp s
 obj/ClientSession_write.o: src/ClientSession_write.cpp src/ClientSession.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/ClientSession_read.o: src/ClientSession_read.cpp src/ClientSession.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/ClientSession_merge.o: src/ClientSession_merge.cpp src/ClientSession.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
-obj/DFSClient.o: src/DFSClient.cpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
+obj/DFSClient.o: src/DFSClient.cpp src/DFSClient.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 obj/DFSServer.o: src/DFSServer.cpp src/DFSServer.hpp src/SWIM_server.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp src/ClientSession.hpp
 obj/StormMaster.o: src/StormMaster.cpp src/StormMaster.hpp src/StormMessage.hpp src/DFSServer.hpp
 obj/StormWorker.o: src/StormWorker.cpp src/StormWorker.hpp src/StormMessage.hpp 
 obj/ServerManager.o: src/ServerManager.cpp
-obj/DFSClientMain.o: src/DFSClientMain.cpp
+obj/DFSClientMain.o: src/DFSClientMain.cpp src/DFSClient.hpp src/DFSCommon.hpp src/DFSMessage.hpp src/MessageDispatcher.hpp
 
 obj:
 	mkdir -p obj

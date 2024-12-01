@@ -3,6 +3,7 @@
 StormWorker::StormWorker(boost::asio::io_context& io_context, int stage1_data_port, int stage1_result_port, int stage2_data_port):
     io_context_(io_context),
     result_acceptor_(io_context, tcp::endpoint(tcp::v4(), stage1_result_port)) {
+    dfs_client_ = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     
     data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_data_port));
     data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_data_port));
@@ -105,7 +106,14 @@ void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, c
                         << " START command with operation: " 
                         << message.content << std::endl;
             op_filenames_[stage] = message.content;
-            if (stage == 2) {
+            if (stage == 1) {
+                stage1_log_filename_ = message.key + ".stormlog";
+                create_storm_log_file(1);
+            }
+            else if (stage == 2) {
+                stage2_log_filename_ = message.key + ".stormlog";
+                create_storm_log_file(2);
+
                 output_filename_ = message.key;
                 if (std::filesystem::exists(output_filename_)) {
                     std::filesystem::remove(output_filename_);
@@ -210,6 +218,7 @@ void StormWorker::run_op(int stage, const StormMessage& message) {
         size_t len = 0;
         ssize_t read;
 
+        std::vector<std::string> tuples;
         while ((read = getline(&line, &len, fp)) != -1) {
             std::string result_line(line, read);
             if (!result_line.empty() && result_line.back() == '\n') {
@@ -217,10 +226,21 @@ void StormWorker::run_op(int stage, const StormMessage& message) {
             }
 
             if (stage == 1) {
+                tuples.push_back(result_line);
                 send_result_to_master(result_line);
             } else if (stage == 2 && stage2_output_file_.is_open()) {
+                tuples.push_back(result_line);
                 stage2_output_file_ << result_line << std::endl;
             }
+        }
+        append_to_storm_log_file(stage, message.id, tuples);
+        for (const auto& tuple : tuples) {
+            std::cout << "Output tuples: " << tuple << std::endl;
+        }
+        std::vector<std::string> readTuples;
+        read_storm_log_file(stage, message.id, readTuples);
+        for (const auto& tuple : readTuples) {
+            std::cout << "Read tuples: " << tuple << std::endl;
         }
 
         free(line);
@@ -268,4 +288,63 @@ void StormWorker::send_result_to_master(const std::string& result_line) {
             std::cerr << "Error sending result: " << ec.message() << std::endl;
         }
     }
+}
+
+void StormWorker::create_storm_log_file(int stage) {
+    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+    dfs_client_->create_file(STORM_START_FILE, log_filename);
+}
+
+void StormWorker::append_to_storm_log_file(int stage, int tupleId, const std::vector<std::string>& tuples) {
+    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+    std::string log_line = std::to_string(tupleId) + " " + std::to_string(tuples.size()) + "\n";
+    for (const auto& tuple : tuples) {
+        log_line += tuple + "\n";
+    }
+
+    std::string local_log_path = log_filename + ".local";
+    std::ofstream local_log_file(local_log_path, std::ios::app);
+    local_log_file << log_line;
+    local_log_file.close();
+
+    dfs_client_->append_file(local_log_path, log_filename);
+    std::remove(local_log_path.c_str());
+}
+
+bool StormWorker::read_storm_log_file(int stage, int tupleId, std::vector<std::string>& tuples) {
+    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+    std::string local_log_path = log_filename + ".local";
+    dfs_client_->read_file(log_filename, local_log_path);
+
+    std::ifstream local_log_file(local_log_path);
+    if (!local_log_file.is_open()) {
+        std::cerr << "Failed to open local log file: " << local_log_path << std::endl;
+        return false;
+    }
+
+    std::string line;
+    getline(local_log_file, line);
+    bool find = false;
+    while (getline(local_log_file, line)) {
+        int id = std::stoi(line);
+        if (id == tupleId) {
+            int numTuples;
+            local_log_file >> numTuples;
+            for (int i = 0; i < numTuples; i++) {
+                getline(local_log_file, line);
+                tuples.push_back(line);
+            }
+            find = true;
+            break;
+        }
+        // skip the tuples
+        int numTuples;
+        local_log_file >> numTuples;
+        for (int i = 0; i < numTuples; i++) {
+            getline(local_log_file, line);
+        }
+    }
+    local_log_file.close();
+    std::remove(local_log_path.c_str());
+    return find;
 }

@@ -12,7 +12,7 @@
 #include "StormMessage.hpp"
 #include "DFSServer.hpp"  
 #include "DFSCommon.hpp"
-#include "DFSClient.cpp"
+#include "DFSClient.hpp"
 
 
 using boost::asio::ip::tcp;
@@ -52,10 +52,6 @@ private:
     std::mutex stage1_connections_mutex;
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::mutex stage2_connections_mutex;
-    std::vector<std::shared_ptr<Connection>> connections_;
-    std::mutex connections_mutex;
-
-    std::vector<std::string> stormServers_;
 
     std::string op1_filename_;  // For stage 1
     std::string op2_filename_;  // For stage 2
@@ -69,7 +65,7 @@ private:
     void memberCallback(const std::vector<Member>& members);
     void joinCallback(const Member& member);
     void failureCallback(const Member& member);
-    Member find_available_server(int stage);
+    Member find_available_worker(int stage);
 
     void init_stream_processing();
     bool schedule_task(int stage, int index);
@@ -87,6 +83,10 @@ private:
         std::shared_ptr<Connection> conn);
     
     // void read_input();
+
+    std::vector<std::string> stormServers_;
+    std::vector<std::shared_ptr<Connection>> connections_;
+    std::mutex connections_mutex;
 
     void select_servers();
     void connect_to_servers();

@@ -86,7 +86,7 @@ void StormMaster::failureCallback(const Member& member) {
         member_state_.end());
 }
 
-Member StormMaster::find_available_server(int stage) {
+Member StormMaster::find_available_worker(int stage) {
     std::lock_guard<std::mutex> lock(member_state__mutex_);
     for (auto& member : member_state_) {
         if (member.first.endpoint != local_member_.endpoint && member.second == 0) {
@@ -120,7 +120,7 @@ void StormMaster::init_stream_processing() {
 }
 
 bool StormMaster::schedule_task(int stage, int index) {
-    Member server = find_available_server(stage);
+    Member server = find_available_worker(stage);
     std::cout << "Selected server: " << server.endpoint << std::endl;
 
     if (!connect_to_worker(server, stage, index)) {
@@ -183,7 +183,7 @@ bool StormMaster::connect_to_worker(const Member& member, int stage, int index) 
 void StormMaster::send_start_message(std::shared_ptr<Connection> conn, int stage) {
     StormMessage start_msg;
     if (stage == 1) {
-        start_msg = StormMessage(START, "stage1", op1_filename_);
+        start_msg = StormMessage(START, dst_file_name_, op1_filename_);
     } else {
         start_msg = StormMessage(START, dst_file_name_, op2_filename_);
     }
