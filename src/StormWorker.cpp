@@ -106,14 +106,10 @@ void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, c
                         << " START command with operation: " 
                         << message.content << std::endl;
             op_filenames_[stage] = message.content;
-            if (stage == 1) {
-                stage1_log_filename_ = message.key + ".stormlog";
-                create_storm_log_file(1);
-            }
+            if (stage == 1)
+                stage1_log_filename_ = message.key + ".stage1.stormlog";
             else if (stage == 2) {
-                stage2_log_filename_ = message.key + ".stormlog";
-                create_storm_log_file(2);
-
+                stage2_log_filename_ = message.key + ".stage2.stormlog";
                 output_filename_ = message.key;
                 if (std::filesystem::exists(output_filename_)) {
                     std::filesystem::remove(output_filename_);
@@ -233,15 +229,15 @@ void StormWorker::run_op(int stage, const StormMessage& message) {
                 stage2_output_file_ << result_line << std::endl;
             }
         }
-        append_to_storm_log_file(stage, message.id, tuples);
-        for (const auto& tuple : tuples) {
-            std::cout << "Output tuples: " << tuple << std::endl;
-        }
-        std::vector<std::string> readTuples;
-        read_storm_log_file(stage, message.id, readTuples);
-        for (const auto& tuple : readTuples) {
-            std::cout << "Read tuples: " << tuple << std::endl;
-        }
+        // append_to_storm_log_file(stage, message.id, tuples);
+        // for (const auto& tuple : tuples) {
+        //     std::cout << "Output tuples: " << tuple << std::endl;
+        // }
+        // std::vector<std::string> readTuples;
+        // read_storm_log_file(stage, message.id, readTuples);
+        // for (const auto& tuple : readTuples) {
+        //     std::cout << "Read tuples: " << tuple << std::endl;
+        // }
 
         free(line);
         fclose(fp);
@@ -288,11 +284,6 @@ void StormWorker::send_result_to_master(const std::string& result_line) {
             std::cerr << "Error sending result: " << ec.message() << std::endl;
         }
     }
-}
-
-void StormWorker::create_storm_log_file(int stage) {
-    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
-    dfs_client_->create_file(STORM_START_FILE, log_filename);
 }
 
 void StormWorker::append_to_storm_log_file(int stage, int tupleId, const std::vector<std::string>& tuples) {

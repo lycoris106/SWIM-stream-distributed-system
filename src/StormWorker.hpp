@@ -9,8 +9,6 @@
 #include "StormMessage.hpp"
 #include "DFSClient.hpp"
 
-#define STORM_START_FILE "storm_start"
-
 using boost::asio::ip::tcp;
 
 class StormWorker {
@@ -45,7 +43,6 @@ private:
     void send_result_end();
     void run_op(int stage, const StormMessage& message);
     void send_result_to_master(const std::string& result_line);
-    void create_storm_log_file(int stage);
     void append_to_storm_log_file(int stage, int tupleId, const std::vector<std::string>& tuples);
     bool read_storm_log_file(int stage, int tupleId, std::vector<std::string>& tuples);
 };

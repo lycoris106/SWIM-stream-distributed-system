@@ -14,6 +14,7 @@
 #include "DFSCommon.hpp"
 #include "DFSClient.hpp"
 
+#define STORM_START_FILE "storm_start"
 
 using boost::asio::ip::tcp;
 
@@ -68,6 +69,7 @@ private:
     Member find_available_worker(int stage);
 
     void init_stream_processing();
+    void create_storm_log_file();
     bool schedule_task(int stage, int index);
     bool connect_to_worker(const Member& member, int stage, int index);
     void send_start_message(std::shared_ptr<Connection> conn, int stage);

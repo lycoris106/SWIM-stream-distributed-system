@@ -108,6 +108,12 @@ void StormMaster::init_stream_processing() {
         member.second = 0;
     }
 
+    std::thread dfs_client_thread = std::thread([this]() {
+        create_storm_log_file();
+        io_context_.run();
+    });
+    dfs_client_thread.detach();
+
     stage1_connections_.resize(num_tasks_, nullptr);
     stage2_connections_.resize(num_tasks_, nullptr);
     for (int i = 0; i < num_tasks_; i++)
@@ -117,6 +123,13 @@ void StormMaster::init_stream_processing() {
  
     std::thread file_processing_thread(std::bind(&StormMaster::process_file, this));
     file_processing_thread.join();
+}
+
+void StormMaster::create_storm_log_file() {
+    std::string stage1_log_filename = dst_file_name_ + ".stage1.stormlog";
+    dfs_client_->create_file(STORM_START_FILE, stage1_log_filename);
+    std::string stage2_log_filename = dst_file_name_ + ".stage2.stormlog";
+    dfs_client_->create_file(STORM_START_FILE, stage2_log_filename);
 }
 
 bool StormMaster::schedule_task(int stage, int index) {
