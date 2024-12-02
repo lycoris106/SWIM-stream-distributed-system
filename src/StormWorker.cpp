@@ -108,10 +108,10 @@ void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, c
                         << message.get_first_value() << std::endl;
             op_filenames_[stage] = message.get_first_value();
             if (stage == 1) {
-                stage1_log_filename_ = "./log/" + message.get_first_key() + ".1.stormlog";
+                stage1_log_filename_ = message.get_first_key() + ".1.stormlog";
             }
             else if (stage == 2) {
-                stage2_log_filename_ = "./log/" + message.get_first_key() + ".2.stormlog";
+                stage2_log_filename_ = message.get_first_key() + ".2.stormlog";
 
                 output_filename_ = message.get_first_key();
                 if (std::filesystem::exists(output_filename_)) {

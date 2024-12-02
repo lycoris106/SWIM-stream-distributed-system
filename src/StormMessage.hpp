@@ -10,8 +10,8 @@
 #include <boost/serialization/export.hpp>
 #include <boost/serialization/string.hpp>
 #include <boost/serialization/shared_ptr.hpp>
-#include <boost/serialization/unordered_map.hpp> 
-#include <boost/serialization/string.hpp> 
+#include <boost/serialization/vector.hpp> 
+#include <boost/serialization/utility.hpp>
 
 #define STORM_PORT 5550
 #define WORKER_STAGE1_PORT 5551
@@ -34,7 +34,7 @@ public:
     int id;                 // ID of the tuple
     // std::string key;
     // std::string content;    // Content of the message
-    std::unordered_map<std::string, std::string> key_values; // Multiple keys and values
+    std::vector<std::pair<std::string, std::string>> key_values; // Multiple keys and values
 
     // Default constructor for deserialization
     StormMessage() = default;
@@ -44,19 +44,15 @@ public:
     //     : type(type), id(0), key(k), content(content) {}
     StormMessage(StormMessageType type, const std::string& k, const std::string& content)
          : type(type), id(0) {
-            key_values[k] = content;
+            key_values.push_back(std::make_pair(k, content));
          }
 
-
-    StormMessage(StormMessageType type, int i, const std::unordered_map<std::string, std::string>& kv)
-        : type(type), id(i), key_values(kv) {}
-
     std::string get_first_key() const {
-        return key_values.empty() ? "" : key_values.begin()->first;
+        return key_values.empty() ? "" : key_values[0].first;
     }
 
     std::string get_first_value() const {
-        return key_values.empty() ? "" : key_values.begin()->second;
+        return key_values.empty() ? "" : key_values[0].second;
     }
 
     // Serialize function to support Boost.Serialization of this object
