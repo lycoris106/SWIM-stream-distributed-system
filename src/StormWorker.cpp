@@ -106,10 +106,18 @@ void StormWorker::handle_message(int stage, std::shared_ptr<tcp::socket> conn, c
                         << " START command with operation: " 
                         << message.content << std::endl;
             op_filenames_[stage] = message.content;
-            if (stage == 1)
-                stage1_log_filename_ = message.key + ".stage1.stormlog";
+            if (stage == 1) {
+                stage1_log_filename_ = message.key + ".stormlog";
+                // std::thread dfs_thread([this]() {
+                //     this->create_storm_log_file(1);
+                // });
+                // dfs_thread.detach();
+                //create_storm_log_file(1);
+            }
             else if (stage == 2) {
-                stage2_log_filename_ = message.key + ".stage2.stormlog";
+                stage2_log_filename_ = message.key + ".stormlog";
+                //create_storm_log_file(2);
+
                 output_filename_ = message.key;
                 if (std::filesystem::exists(output_filename_)) {
                     std::filesystem::remove(output_filename_);

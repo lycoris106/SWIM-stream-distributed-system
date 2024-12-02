@@ -1,4 +1,4 @@
-COMPILERFLAGS = -g -Wall -Wextra -Wno-sign-compare -std=c++17 -I/opt/homebrew/include -I/opt/homebrew/opt/openssl/include
+COMPILERFLAGS = -g -Wall -Wextra -Wno-sign-compare -Wno-deprecated-declarations -Wno-unused-parameter -std=c++17 -I/opt/homebrew/include -I/opt/homebrew/opt/openssl/include
 
 LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -lboost_serialization -lssl -lcrypto
 

@@ -1,4 +1,5 @@
 #include <boost/asio.hpp>
+#include <boost/process.hpp>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -13,7 +14,56 @@
 #include "StormMaster.hpp"
 
 using boost::asio::ip::tcp;
+namespace bp = boost::process;
 
+std::string exec_process(const std::string& command, const std::string& input) {
+    std::array<char, 128> buffer;
+    std::string result;
+
+    // Open a pipe to the process
+    FILE* pipe = popen(command.c_str(), "w+");
+    if (!pipe) {
+        throw std::runtime_error("popen() failed!");
+    }
+
+    // Write input to the process
+    fwrite(input.c_str(), sizeof(char), input.size(), pipe);
+    fflush(pipe); // Ensure the input is sent to the process
+
+    // Read the output from the process
+    while (fgets(buffer.data(), buffer.size(), pipe) != nullptr) {
+        result += buffer.data();
+    }
+
+    // Close the pipe
+    int returnCode = pclose(pipe);
+    if (returnCode != 0) {
+        throw std::runtime_error("Process returned non-zero exit code");
+    }
+
+    return result;
+}
+
+void execute_async_process(boost::asio::io_context& io_context, const std::string& command, const std::vector<std::string>& args, std::function<void(int)> on_finish_callback) {
+    // Start the external process
+    auto process = std::make_shared<bp::child>(
+        command, 
+        bp::args(args),
+        bp::std_out > bp::null, // No output redirection
+        bp::std_err > bp::null, // No error redirection
+        io_context
+    );
+
+    // Check for process completion asynchronously
+    boost::asio::post(io_context, [process, on_finish_callback]() {
+        process->wait();
+        int exit_code = process->exit_code();
+        std::cout << "Process exited with code " << exit_code << std::endl;
+        if (on_finish_callback) {
+            on_finish_callback(exit_code);
+        }
+    });
+}
 
 StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short port, DFSServer& dfsServer):
     io_context_(io_context),
@@ -108,11 +158,12 @@ void StormMaster::init_stream_processing() {
         member.second = 0;
     }
 
-    std::thread dfs_client_thread = std::thread([this]() {
-        create_storm_log_file();
-        io_context_.run();
-    });
-    dfs_client_thread.detach();
+    // std::thread dfs_client_thread1(std::bind(&StormMaster::create_storm_log_file, this, 1));
+    // dfs_client_thread1.detach();
+    // std::thread dfs_client_thread2(std::bind(&StormMaster::create_storm_log_file, this, 2));
+    // dfs_client_thread2.detach();
+    // Use exec_process to execute DFSClientMain to create storm log files
+    //exec_process("./DFSClientMain create " + dst_file_name_ + ".1.stormlog", "");
 
     stage1_connections_.resize(num_tasks_, nullptr);
     stage2_connections_.resize(num_tasks_, nullptr);
@@ -125,12 +176,10 @@ void StormMaster::init_stream_processing() {
     file_processing_thread.join();
 }
 
-void StormMaster::create_storm_log_file() {
-    std::string stage1_log_filename = dst_file_name_ + ".stage1.stormlog";
-    dfs_client_->create_file(STORM_START_FILE, stage1_log_filename);
-    std::string stage2_log_filename = dst_file_name_ + ".stage2.stormlog";
-    dfs_client_->create_file(STORM_START_FILE, stage2_log_filename);
-}
+// void StormMaster::create_storm_log_file(int stage) {
+//     std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
+//     dfs_client_->create_file(STORM_START_FILE, storm_log_filename);
+// }
 
 bool StormMaster::schedule_task(int stage, int index) {
     Member server = find_available_worker(stage);

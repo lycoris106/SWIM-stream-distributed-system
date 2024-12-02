@@ -69,7 +69,7 @@ private:
     Member find_available_worker(int stage);
 
     void init_stream_processing();
-    void create_storm_log_file();
+    //void create_storm_log_file(int stage);
     bool schedule_task(int stage, int index);
     bool connect_to_worker(const Member& member, int stage, int index);
     void send_start_message(std::shared_ptr<Connection> conn, int stage);
