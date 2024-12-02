@@ -234,7 +234,7 @@ void StormWorker::run_op(int stage, const StormMessage& message) {
 
             if (stage == 1) {
                 tuples.push_back(result_line);
-                //send_result_to_master(result_line);
+                send_result_to_master(result_line);
             } else if (stage == 2 && stage2_output_file_.is_open()) {
                 tuples.push_back(result_line);
                 stage2_output_file_ << result_line << std::endl;
@@ -244,7 +244,7 @@ void StormWorker::run_op(int stage, const StormMessage& message) {
         append_to_storm_log_file(stage, message.id, tuples);
         for (const auto& tuple : tuples) {
             std::cout << "Result: " << tuple << std::endl;
-            send_result_to_master(tuple);
+            //send_result_to_master(tuple);
         }
 
         free(line);
