@@ -213,7 +213,8 @@ void SWIM_server::process_message(const Message& msg, udp::endpoint remote_endpo
         Member joined_member(remote_endpoint, std::time(nullptr));
         if (!memberExists(member_list, joined_member)) {
             member_list.push_back(joined_member);
-            join_callback_(joined_member);
+            if (join_callback_)
+                join_callback_(joined_member);
         }
 
         Message member_list_msg("Member", 0, "", MEMBER, NORMAL);
@@ -262,7 +263,8 @@ void SWIM_server::process_message(const Message& msg, udp::endpoint remote_endpo
             member.endpoint.address().to_string() << ":" << member.endpoint.port() << " (" << member.timestamp << ")" << std::endl;
         }
         local_member = member_list.back();
-        member_callback_(member_list);
+        if (member_callback_)
+            member_callback_(member_list);
     }
 
     else if (msg.type == PING && msg.content_type == DIS_SUSPECT) {
@@ -407,7 +409,8 @@ void SWIM_server::do_failure(const Message& msg) {
     if (original_size != new_size) {
         logMessage(LogLevel::INFO, "Removed failed endpoint from member list.");
         // std::cout << "Removed failed endpoint from member list." << std::endl;
-        failure_callback_(failed_member);
+        if (failure_callback_)
+            failure_callback_(failed_member);
 
         std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
         QueuedMessage qm(msg);
@@ -436,7 +439,8 @@ void SWIM_server::do_join(const Message& msg) {
         member_list.push_back(joined_member);
         logMessage(LogLevel::INFO, "Added joined endpoint to member list.");
         // std::cout << "Added joined endpoint to member list." << std::endl;
-        join_callback_(joined_member);
+        if (join_callback_)
+            join_callback_(joined_member);
     }
 
     std::lock_guard<std::mutex> message_queue_lock(message_queue_mutex);
@@ -619,7 +623,8 @@ void SWIM_server::handle_fail_timeout(Member member, const boost::system::error_
         if (original_size != new_size) {
             logMessage(LogLevel::INFO, "Removed failed endpoint " + member.endpoint.address().to_string() + " from member list due to timeout.");
             // std::cout << "Removed failed endpoint from member list due to timeout." << std::endl;
-            failure_callback_(member);
+            if (failure_callback_)
+                failure_callback_(member);
         }
 
         // if (suspicion_mode_) {

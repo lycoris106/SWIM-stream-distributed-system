@@ -11,7 +11,7 @@
 #include <boost/serialization/string.hpp>
 #include <boost/serialization/shared_ptr.hpp>
 
-#define MASTER_PORT 5550
+#define STORM_PORT 5550
 #define WORKER_STAGE1_PORT 5551
 #define WORKER_RESULT_PORT 6551
 #define WORKER_STAGE2_PORT 7551

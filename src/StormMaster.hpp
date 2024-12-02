@@ -10,7 +10,7 @@
 #include <mutex>
 
 #include "StormMessage.hpp"
-#include "DFSServer.hpp"  
+#include "SWIM_server.hpp"  
 #include "DFSCommon.hpp"
 #include "DFSClient.hpp"
 
@@ -33,7 +33,7 @@ struct Connection {
 
 class StormMaster {
 public:
-    StormMaster(boost::asio::io_context& io_context, unsigned short port, DFSServer& dfsServer);
+    StormMaster(boost::asio::io_context& io_context, unsigned short port, SWIM_server& swimServer);
     ~StormMaster();
 
     void process_command(const std::string& command);
@@ -69,7 +69,7 @@ private:
     Member find_available_worker(int stage);
 
     void init_stream_processing();
-    //void create_storm_log_file(int stage);
+    void create_storm_log_file(int stage);
     bool schedule_task(int stage, int index);
     bool connect_to_worker(const Member& member, int stage, int index);
     void send_start_message(std::shared_ptr<Connection> conn, int stage);

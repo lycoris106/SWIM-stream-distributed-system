@@ -1,14 +1,16 @@
 #include <boost/asio.hpp>
+#include "SWIM_server.hpp"
 #include "DFSServer.hpp"
 #include "StormMaster.hpp"
 #include "StormWorker.hpp"
 
 void read_input(boost::asio::posix::stream_descriptor& input_stream, 
-                boost::asio::streambuf& input_buffer,
+                boost::asio::streambuf& input_buffer, 
+                SWIM_server* swim_server,
                 DFSServer* dfs_server, 
                 StormMaster* storm_master) {
     boost::asio::async_read_until(input_stream, input_buffer, '\n',
-        [&input_stream, &input_buffer, dfs_server, storm_master]
+        [&input_stream, &input_buffer, swim_server, dfs_server, storm_master]
         (const boost::system::error_code& ec, std::size_t length) {
             (void)length;
             if (!ec) {
@@ -30,6 +32,9 @@ void read_input(boost::asio::posix::stream_descriptor& input_stream,
                     if (dfs_server) {
                         dfs_server->process_command(line);
                     }
+                    else if (swim_server) {
+                        swim_server->process_input(line);
+                    }
                 }
                 // Storm commands 
                 else if (first_word == "storm") {
@@ -42,7 +47,7 @@ void read_input(boost::asio::posix::stream_descriptor& input_stream,
                 }
 
                 // Continue reading
-                read_input(input_stream, input_buffer, dfs_server, storm_master);
+                read_input(input_stream, input_buffer, swim_server, dfs_server, storm_master);
             }
         });
 }
@@ -60,24 +65,28 @@ int main(int argc, char* argv[]) {
             std::cout << "Running DFSServer..." << std::endl;
             SWIM_server swim_server(io_context, DFS_PORT);
             DFSServer dfs_server(io_context, DFS_PORT, swim_server);
-            read_input(input_stream, input_buffer, &dfs_server, nullptr);        
+            read_input(input_stream, input_buffer, nullptr, &dfs_server, nullptr);        
             io_context.run();
         }
         else if (argc > 1 && std::string(argv[1]) == "StormMaster") {
             // Run both with separate ports
             std::cout << "Running StormMaster..." << std::endl;
-            SWIM_server swim_server(io_context, DFS_PORT);
-            DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
-            StormMaster storm_master(io_context, MASTER_PORT, dfs_server);  // Use MASTER_PORT
-            read_input(input_stream, input_buffer, &dfs_server, &storm_master);
+            // SWIM_server swim_server(io_context, DFS_PORT);
+            // DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
+            // read_input(input_stream, input_buffer, &dfs_server, &storm_master);
+            SWIM_server swim_server(io_context, STORM_PORT);
+            StormMaster storm_master(io_context, STORM_PORT, swim_server);  // Use MASTER_PORT
+            read_input(input_stream, input_buffer, &swim_server, nullptr, &storm_master);
             io_context.run();
         } 
         else if (argc > 1 && std::string(argv[1]) == "StormWorker") {
             std::cout << "Running StormWorker..." << std::endl;
-            SWIM_server swim_server(io_context, DFS_PORT);
-            DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
+            // SWIM_server swim_server(io_context, DFS_PORT);
+            // DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
+            // read_input(input_stream, input_buffer, &dfs_server, nullptr);
+            SWIM_server swim_server(io_context, STORM_PORT);
             StormWorker storm_worker(io_context, WORKER_STAGE1_PORT, WORKER_RESULT_PORT, WORKER_STAGE2_PORT);  // Use WORKER_PORT
-            read_input(input_stream, input_buffer, &dfs_server, nullptr);
+            read_input(input_stream, input_buffer, &swim_server, nullptr, nullptr);
             io_context.run();
         }
 

@@ -65,20 +65,20 @@ void execute_async_process(boost::asio::io_context& io_context, const std::strin
     });
 }
 
-StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short port, DFSServer& dfsServer):
+StormMaster::StormMaster(boost::asio::io_context& io_context, unsigned short port, SWIM_server& swimServer):
     io_context_(io_context),
     acceptor_(io_context, tcp::endpoint(tcp::v4(), port)),
     input_stream_(io_context, ::dup(STDIN_FILENO)) {
-    dfsServer.registerMemberCallback([this](const std::vector<Member>& members) {
+    swimServer.registerMemberCallback([this](const std::vector<Member>& members) {
         this->memberCallback(members);
     });
-    dfsServer.registerJoinCallback([this](const Member& member) {
+    swimServer.registerJoinCallback([this](const Member& member) {
         this->joinCallback(member);
     });
-    dfsServer.registerFailureCallback([this](const Member& member) {
+    swimServer.registerFailureCallback([this](const Member& member) {
         this->failureCallback(member);
     });
-    local_member_ = dfsServer.get_local_member();
+    local_member_ = swimServer.get_local_member();
     dfs_client_ = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
 }
 
@@ -164,6 +164,8 @@ void StormMaster::init_stream_processing() {
     // dfs_client_thread2.detach();
     // Use exec_process to execute DFSClientMain to create storm log files
     //exec_process("./DFSClientMain create " + dst_file_name_ + ".1.stormlog", "");
+    create_storm_log_file(1);
+    create_storm_log_file(2);
 
     stage1_connections_.resize(num_tasks_, nullptr);
     stage2_connections_.resize(num_tasks_, nullptr);
@@ -176,10 +178,10 @@ void StormMaster::init_stream_processing() {
     file_processing_thread.join();
 }
 
-// void StormMaster::create_storm_log_file(int stage) {
-//     std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
-//     dfs_client_->create_file(STORM_START_FILE, storm_log_filename);
-// }
+void StormMaster::create_storm_log_file(int stage) {
+    std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
+    dfs_client_->create_file(STORM_START_FILE, storm_log_filename);
+}
 
 bool StormMaster::schedule_task(int stage, int index) {
     Member server = find_available_worker(stage);
