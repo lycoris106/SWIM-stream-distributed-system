@@ -442,18 +442,18 @@ void StormMaster::start_reading_results(std::shared_ptr<Connection> conn) {
                 }
                 else if (message.type == RESULT) {
                     std::cout << "Result from " << conn->server_endpoint 
-                            << ": key=" << message.key 
-                            << ", value=" << message.content << std::endl;
+                            << ": key=" << message.get_first_key() 
+                            << ", value=" << message.get_first_value() << std::endl;
 
                     // Forward to stage2
-                    size_t target_idx = std::hash<std::string>{}(message.key) % stage2_connections_.size();
+                    size_t target_idx = std::hash<std::string>{}(message.get_first_key()) % stage2_connections_.size();
                     auto& target_conn = stage2_connections_[target_idx];
 
-                    std::cout << "Forwarding data: " << message.content << " to server: " << target_idx << std::endl;
+                    std::cout << "Forwarding data: " << message.get_first_value() << " to server: " << target_idx << std::endl;
                     
 
                     // Create new DATA message from RESULT
-                    StormMessage data_msg(DATA, message.key, message.content);
+                    StormMessage data_msg(DATA, message.get_first_key(), message.get_first_value());
                     std::string serialized_data = serialize_storm_msg(data_msg);
 
                     // Create shared copies for async operations
@@ -504,7 +504,7 @@ void StormMaster::handle_stage2_response(
                     std::cout << "Received ACK from stage2 server" << std::endl;
 
                     // Send ACK to stage1
-                    StormMessage stage1_ack_msg(STORM_ACK, "", "Result forwarded");
+                    StormMessage stage1_ack_msg(STORM_ACK, "ACK", "Result forwarded");
                     auto ack_data = std::make_shared<std::string>(
                         serialize_storm_msg(stage1_ack_msg) + "\n");
 

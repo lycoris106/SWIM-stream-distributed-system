@@ -32,6 +32,8 @@ private:
     std::thread stage2_thread;
 
     std::shared_ptr<DFSClient> dfs_client_;
+    long long local_file_id_;
+    std::mutex local_file_id_mutex_;
 
     void accept_data1();
     void accept_data2();
@@ -43,6 +45,7 @@ private:
     void send_result_end();
     void run_op(int stage, const StormMessage& message);
     void send_result_to_master(const std::string& result_line);
+    
     void append_to_storm_log_file(int stage, int tupleId, const std::vector<std::string>& tuples);
     bool read_storm_log_file(int stage, int tupleId, std::vector<std::string>& tuples);
 };

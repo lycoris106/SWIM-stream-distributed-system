@@ -54,6 +54,10 @@ private:
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::mutex stage2_connections_mutex;
 
+    long long stage1_tuple_id_;
+    std::mutex stage1_tuple_id_mutex_;
+    long long stage2_tuple_id_;
+    std::mutex stage2_tuple_id_mutex_;
     std::string op1_filename_;  // For stage 1
     std::string op2_filename_;  // For stage 2
     std::string src_file_name_;

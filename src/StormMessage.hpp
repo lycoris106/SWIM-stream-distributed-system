@@ -10,6 +10,8 @@
 #include <boost/serialization/export.hpp>
 #include <boost/serialization/string.hpp>
 #include <boost/serialization/shared_ptr.hpp>
+#include <boost/serialization/unordered_map.hpp> 
+#include <boost/serialization/string.hpp> 
 
 #define STORM_PORT 5550
 #define WORKER_STAGE1_PORT 5551
@@ -28,17 +30,34 @@ enum StormMessageType {
 
 class StormMessage {
 public:
-    StormMessageType type;       // Type of the message
-    int id;                      // ID of the tuple
-    std::string key;
-    std::string content;    // Content of the message
+    StormMessageType type;  // Type of the message
+    int id;                 // ID of the tuple
+    // std::string key;
+    // std::string content;    // Content of the message
+    std::unordered_map<std::string, std::string> key_values; // Multiple keys and values
 
     // Default constructor for deserialization
     StormMessage() = default;
 
     // Constructor to create a message
+    // StormMessage(StormMessageType type, const std::string& k, const std::string& content)
+    //     : type(type), id(0), key(k), content(content) {}
     StormMessage(StormMessageType type, const std::string& k, const std::string& content)
-        : type(type), id(0), key(k), content(content) {}
+         : type(type), id(0) {
+            key_values[k] = content;
+         }
+
+
+    StormMessage(StormMessageType type, int i, const std::unordered_map<std::string, std::string>& kv)
+        : type(type), id(i), key_values(kv) {}
+
+    std::string get_first_key() const {
+        return key_values.empty() ? "" : key_values.begin()->first;
+    }
+
+    std::string get_first_value() const {
+        return key_values.empty() ? "" : key_values.begin()->second;
+    }
 
     // Serialize function to support Boost.Serialization of this object
     template<class Archive>
@@ -46,8 +65,9 @@ public:
         (void)version;
         ar & type;
         ar & id;
-        ar & key;
-        ar & content;
+        // ar & key;
+        // ar & content;
+        ar & key_values;
     }
 };
 
