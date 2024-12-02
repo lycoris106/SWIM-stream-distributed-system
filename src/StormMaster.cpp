@@ -103,9 +103,9 @@ void StormMaster::process_command(const std::string& command) {
         num_tasks_ = std::stoi(num_tasks);
 
         init_stream_processing();
-        // select_servers();
-        // connect_to_servers();
-        // send_start_message();
+        select_servers();
+        connect_to_servers();
+        send_start_message();
     } else {
         std::cerr << "Invalid command format. Expected: <op1> <op2> <src_file> <dst_file>" << std::endl;
     }
@@ -167,15 +167,18 @@ void StormMaster::init_stream_processing() {
     create_storm_log_file(1);
     create_storm_log_file(2);
 
-    stage1_connections_.resize(num_tasks_, nullptr);
-    stage2_connections_.resize(num_tasks_, nullptr);
-    for (int i = 0; i < num_tasks_; i++)
-        while (!schedule_task(1, i));
-    for (int i = 0; i < num_tasks_; i++)
-        while (!schedule_task(2, i));
+    std::string local_filename = src_file_name_ + ".local";
+    dfs_client_->read_file(src_file_name_, local_filename);
+
+    // stage1_connections_.resize(num_tasks_, nullptr);
+    // stage2_connections_.resize(num_tasks_, nullptr);
+    // for (int i = 0; i < num_tasks_; i++)
+    //     while (!schedule_task(1, i));
+    // for (int i = 0; i < num_tasks_; i++)
+    //     while (!schedule_task(2, i));
  
-    std::thread file_processing_thread(std::bind(&StormMaster::process_file, this));
-    file_processing_thread.join();
+    // std::thread file_processing_thread(std::bind(&StormMaster::process_file, this));
+    // file_processing_thread.join();
 }
 
 void StormMaster::create_storm_log_file(int stage) {
@@ -275,26 +278,52 @@ void StormMaster::send_start_message(std::shared_ptr<Connection> conn, int stage
         });
 }
 
+// void StormMaster::process_file() {
+//     std::string local_filename = src_file_name_ + ".local";
+
+//     while (true) {
+//         std::lock_guard<std::mutex> lock1(stage1_connections_mutex), lock2(stage2_connections_mutex);
+//         if (std::all_of(stage1_connections_.begin(), stage1_connections_.end(),
+//                         [](const auto& c) { return c->ack_received; }) && 
+//             std::all_of(stage2_connections_.begin(), stage2_connections_.end(),
+//                         [](const auto& c) { return c->ack_received; })) {
+//             std::cout << "All ACKs received. Starting file transmission." << std::endl;
+//             break;
+//         } 
+//         else {
+//             std::this_thread::sleep_for(std::chrono::milliseconds(100)); // Sleep for 100 milliseconds
+//         }
+//     }
+
+//     try {
+//         // Execute get command directly
+//         dfs_client_->read_file(src_file_name_, local_filename);
+
+//         std::ifstream infile(local_filename);
+//         if (!infile.is_open()) {
+//             std::cerr << "Failed to open local file: " << local_filename << std::endl;
+//             return;
+//         }
+
+//         send_file_lines(infile);
+        
+//         infile.close();
+//         std::remove(local_filename.c_str());
+//     } catch (const std::exception& e) {
+//         std::cerr << "DFS operation failed: " << e.what() << std::endl;
+//     }
+// }
+
 void StormMaster::process_file() {
     std::string local_filename = src_file_name_ + ".local";
 
-    while (true) {
-        std::lock_guard<std::mutex> lock1(stage1_connections_mutex), lock2(stage2_connections_mutex);
-        if (std::all_of(stage1_connections_.begin(), stage1_connections_.end(),
-                        [](const auto& c) { return c->ack_received; }) && 
-            std::all_of(stage2_connections_.begin(), stage2_connections_.end(),
-                        [](const auto& c) { return c->ack_received; })) {
-            std::cout << "All ACKs received. Starting file transmission." << std::endl;
-            break;
-        } 
-        else {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100)); // Sleep for 100 milliseconds
-        }
-    }
+    // // Create DFSClient instance directly
+    // boost::asio::io_context& io = io_context_;  // Use Master's io_context
+    // DFSClient client(io, COORDINATOR_IP, DFS_PORT, false);  // non-interactive mode
 
     try {
         // Execute get command directly
-        dfs_client_->read_file(src_file_name_, local_filename);
+        // client.read_file(src_file_name_, local_filename);
 
         std::ifstream infile(local_filename);
         if (!infile.is_open()) {
@@ -549,22 +578,30 @@ void StormMaster::handle_stage2_response(
 
 void StormMaster::select_servers() {
     // TODO
-    if (num_tasks_ == 3) {
-        stormServers_ = {
-            "172.22.158.177",
-            "172.22.94.177",
-            "172.22.156.178",
-            "172.22.158.177",
-            "172.22.94.177",
-            "172.22.156.178"
-        };
-    } else if (num_tasks_ == 2) {
-        stormServers_ = {
-            "172.22.158.177",
-            "172.22.94.177",
-            "172.22.156.178",
-            "172.22.94.177",
-        };
+    // if (num_tasks_ == 3) {
+    //     stormServers_ = {
+    //         "172.22.158.177",
+    //         "172.22.94.177",
+    //         "172.22.156.178",
+    //         "172.22.158.177",
+    //         "172.22.94.177",
+    //         "172.22.156.178"
+    //     };
+    // } else if (num_tasks_ == 2) {
+    //     stormServers_ = {
+    //         "172.22.158.177",
+    //         "172.22.94.177",
+    //         "172.22.156.178",
+    //         "172.22.94.177",
+    //     };
+    // }
+    for (int i = 0; i < num_tasks_ ; i++) {
+        Member worker = find_available_worker(1);
+        stormServers_.push_back(worker.endpoint.address().to_string());
+    }
+    for (int i = 0; i < num_tasks_ ; i++) {
+        Member worker = find_available_worker(2);
+        stormServers_.push_back(worker.endpoint.address().to_string());
     }
 }
 
@@ -625,7 +662,7 @@ void StormMaster::connect_to_servers() {
 
 void StormMaster::send_start_message() {
     // Send START to stage1 servers
-    StormMessage stage1_msg(START, "stage1", op1_filename_);
+    StormMessage stage1_msg(START, dst_file_name_, op1_filename_);
     std::string serialized_stage1 = serialize_storm_msg(stage1_msg);
     for (auto& conn : stage1_connections_) {
         boost::asio::write(conn->data_socket, boost::asio::buffer(serialized_stage1 + "\n"));
