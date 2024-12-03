@@ -16,6 +16,7 @@
 #include "DFSClient.hpp"
 
 #define STORM_START_FILE "storm_start"
+#define STATE_START_FILE "state_start"
 
 using boost::asio::ip::tcp;
 
@@ -56,8 +57,6 @@ private:
     std::mutex stage1_connections_mutex;
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::mutex stage2_connections_mutex;
-    std::shared_ptr<DFSClient> dfs_client_;
-    std::mutex dfs_client_mutex_;
 
     std::ifstream src_file_stream_;
     int num_lines_read_;
@@ -67,22 +66,20 @@ private:
     long long stage2_tuple_id_;
     std::mutex stage2_tuple_id_mutex_;
     std::string op1_filename_;  // For stage 1
+    bool state1_;
     std::string op2_filename_;  // For stage 2
+    bool state2_;
     std::string src_file_name_;
     std::string dst_file_name_;
-
-    std::thread result_thread_;
 
     void memberCallback(const std::vector<Member>& members);
     void joinCallback(const Member& member);
     void failureCallback(const Member& member);
     Member find_available_worker(int stage);
 
-    void create_storm_log(int stage);
-    void post_create_storm_log(int stage);
+    void init_stream_processing();
     void async_create_storm_log(int stage);
-    void read_source_file();
-    void post_read_source_file();
+    void async_create_state_log(int stage);
     void async_read_source_file();
     void async_schedule_task(int stage, int index);
     void async_send_start_message(std::shared_ptr<Connection> conn, int stage, int index);
@@ -91,7 +88,13 @@ private:
     void async_read_result(std::shared_ptr<Connection> conn, int stage);
     void async_send_stage2_tuples(std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
     void async_wait_for_stage2_ack(std::shared_ptr<Connection> conn, std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
-    void init_stream_processing();
+
+    // std::shared_ptr<DFSClient> dfs_client_;
+    // std::mutex dfs_client_mutex_;
+    // void create_storm_log(int stage);
+    // void post_create_storm_log(int stage);
+    // void read_source_file();
+    // void post_read_source_file();
 };
 
 #endif  // STORM_MASTER_HPP

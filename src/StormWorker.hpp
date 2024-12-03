@@ -23,6 +23,7 @@ private:
 
     std::shared_ptr<tcp::socket> result_socket_[2];
     std::map<int, std::string> op_filenames_;      // stage -> operation filename
+    std::map<int, bool> op_states_;                // stage -> state of operation
     std::ofstream stage2_output_file_;
     std::string output_filename_;
     std::string stage1_log_filename_;
