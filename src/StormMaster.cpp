@@ -305,7 +305,9 @@ void StormMaster::post_read_local_file_line() {
         std::cout << "Starting to read local file line" << std::endl;
         if (std::getline(src_file_stream_, line)) {
             std::string key = src_file_name_ + ":" + std::to_string(num_lines_read_++);
-            async_send_file_line({key, line});
+            boost::asio::post(io_context_, [this, key, line]() {
+                async_send_file_line({key, line});
+            });
         } else {
             std::cout << "Finished reading local file" << std::endl;
             //send_data_end();
@@ -329,11 +331,12 @@ void StormMaster::async_send_file_line(std::pair<std::string, std::string> tuple
     auto conn = stage1_connections_[worker_index];
 
     StormMessage data_msg(DATA, tuple_id, tuple.first, tuple.second);
+    std::cout << "DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
     std::string serialized_data = serialize_storm_msg(data_msg);
     boost::asio::async_write(conn->data_socket, boost::asio::buffer(serialized_data + "\n"),
         [this, conn](boost::system::error_code ec, std::size_t length) {
             if (!ec) {
-                std::cout << "Sent DATA message to server: " << conn->server_endpoint << std::endl;
+                std::cout << "Sent DATA message to stage1 server: " << conn->server_endpoint << std::endl;
                 auto buffer = std::make_shared<boost::asio::streambuf>();
                 boost::asio::async_read_until(conn->data_socket, *buffer, '\n',
                     [this, conn, buffer](boost::system::error_code ec, std::size_t length) {
@@ -437,15 +440,16 @@ void StormMaster::async_send_stage2_tuples(std::shared_ptr<Connection> stage1_co
     int worker_index = key_hash % stage2_connections_.size();
     auto conn = stage2_connections_[worker_index];
 
-    StormMessage result_msg(RESULT, tuple_id, key, value);
-    std::string serialized_result = serialize_storm_msg(result_msg);
+    StormMessage data_msg(DATA, tuple_id, key, value);
+    std::cout << "DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
+    std::string serialized_result = serialize_storm_msg(data_msg);
     boost::asio::async_write(conn->data_socket, boost::asio::buffer(serialized_result + "\n"),
         [this, conn, stage1_conn, tuples](boost::system::error_code ec, std::size_t length) {
             if (!ec) {
-                std::cout << "Sent RESULT message to server: " << conn->server_endpoint << std::endl;
+                std::cout << "Sent DATA message to stage2 server: " << conn->server_endpoint << std::endl;
                 async_send_stage2_tuples(stage1_conn, tuples);
             } else {
-                std::cerr << "Error sending RESULT message to server " << conn->server_endpoint << ": " << ec.message() << std::endl;
+                std::cerr << "Error sending DATA message to server " << conn->server_endpoint << ": " << ec.message() << std::endl;
             }
         });
 }

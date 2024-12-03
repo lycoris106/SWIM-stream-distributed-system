@@ -52,6 +52,9 @@ public:
             key_values.push_back(std::make_pair(k, content));
          }
 
+    StormMessage(StormMessageType type, int i, const std::vector<std::pair<std::string, std::string>>& kv)
+         : type(type), id(i), key_values(kv) {}
+
     std::string get_first_key() const {
         return key_values.empty() ? "" : key_values[0].first;
     }
