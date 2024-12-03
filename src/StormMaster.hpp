@@ -5,6 +5,7 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <queue>
 #include <memory>
 #include <thread>
 #include <mutex>
