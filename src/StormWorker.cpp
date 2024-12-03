@@ -248,9 +248,13 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             }
         }
 
-        boost::asio::post(io_context_, [this, stage, conn, tuples]() {
-            async_send_result_to_master(stage, conn, tuples);
-        });
+        if (stage == 1) {
+            boost::asio::post(io_context_, [this, stage, conn, tuples]() {
+                async_send_result_to_master(stage, conn, tuples);
+            });
+        } else if (stage == 2) {
+            read_data(stage, conn);
+        }
     }).detach();
 }
 

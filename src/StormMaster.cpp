@@ -310,6 +310,7 @@ void StormMaster::post_read_local_file_line() {
             });
         } else {
             std::cout << "Finished reading local file" << std::endl;
+            src_file_stream_.close();
             //send_data_end();
         }
     }).detach();
@@ -447,9 +448,31 @@ void StormMaster::async_send_stage2_tuples(std::shared_ptr<Connection> stage1_co
         [this, conn, stage1_conn, tuples](boost::system::error_code ec, std::size_t length) {
             if (!ec) {
                 std::cout << "Sent DATA message to stage2 server: " << conn->server_endpoint << std::endl;
-                async_send_stage2_tuples(stage1_conn, tuples);
+                async_wait_for_stage2_ack(conn, stage1_conn, tuples);
             } else {
                 std::cerr << "Error sending DATA message to server " << conn->server_endpoint << ": " << ec.message() << std::endl;
+            }
+        });
+}
+
+void StormMaster::async_wait_for_stage2_ack(std::shared_ptr<Connection> conn, std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples) {
+    auto buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(conn->data_socket, *buffer, '\n',
+        [this, conn, stage1_conn, tuples, buffer](boost::system::error_code ec, std::size_t length) {
+            if (!ec) {
+                std::istream is(buffer.get());
+                std::string ack_line;
+                std::getline(is, ack_line);
+                auto ack_msg = deserialize_storm_msg(ack_line);
+
+                if (ack_msg.type == STORM_ACK) {
+                    std::cout << "ACK received from stage2 worker." << std::endl;
+                    async_send_stage2_tuples(stage1_conn, tuples);
+                } else {
+                    std::cerr << "Unexpected message type received instead of ACK" << std::endl;
+                }
+            } else {
+                std::cerr << "Error reading ACK: " << ec.message() << std::endl;
             }
         });
 }
@@ -462,6 +485,14 @@ void StormMaster::init_stream_processing() {
     {
         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
         preq_tasks_left_ = 5;   // create 2 log files, read 1 source file, schedule tasks for 2 stages
+    }
+    {
+        std::lock_guard<std::mutex> lock(stage1_connections_mutex);
+        stage1_connections_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(stage2_connections_mutex);
+        stage2_connections_.clear();
     }
     {
         std::lock_guard<std::mutex> lock(stage1_tuple_id_mutex_);

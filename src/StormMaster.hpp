@@ -90,6 +90,7 @@ private:
     void async_send_file_line(std::pair<std::string, std::string> tuple);
     void async_read_result(std::shared_ptr<Connection> conn, int stage);
     void async_send_stage2_tuples(std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
+    void async_wait_for_stage2_ack(std::shared_ptr<Connection> conn, std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
     void init_stream_processing();
 };
 
