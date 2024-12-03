@@ -1,24 +1,24 @@
 #include "StormWorker.hpp"
 
-StormWorker::StormWorker(boost::asio::io_context& io_context, int stage1_data_port, int stage1_result_port, int stage2_data_port):
-    io_context_(io_context),
-    result_acceptor_(io_context, tcp::endpoint(tcp::v4(), stage1_result_port)) {
-    dfs_client_ = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
-    local_file_id_ = 0;
+StormWorker::StormWorker(boost::asio::io_context& io_context, int stage1_data_port, int stage1_result_port, int stage2_data_port, int stage2_result_port):
+    io_context_(io_context) {
     
     data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_data_port));
+    result_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_result_port));
     data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_data_port));
+    result_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_result_port));
+
+    result_socket_[0] = nullptr;
+    result_socket_[1] = nullptr;
 
     accept_data1();
     accept_data2();
-    accept_result();
+    accept_result_1();
+    accept_result_2();
 }
 
 StormWorker::~StormWorker() {
     io_context_.stop();
-    if (stage2_thread.joinable()) {
-        stage2_thread.join();
-    }
 }
 
 void StormWorker::accept_data1() {
@@ -41,43 +41,35 @@ void StormWorker::accept_data2() {
             if (!ec) {
                 std::cout << "Stage2 data connection from master: " 
                             << conn->remote_endpoint() << std::endl;
-                // Pass the connection to the Stage2 thread
-                stage2_data_socket_ = conn;
-
-                // start_stage2_thread();
                 read_data(2, conn);
             }
             accept_data2();
         });
 }
-    
-void StormWorker::start_stage2_thread() {
-    try {
-        stage2_thread = std::thread([this]() {
-            try {
-                std::cout << "Stage2 thread started" << std::endl;
-                read_data(2, stage2_data_socket_);
-                io_context_.run();
-            } catch (const std::exception& e) {
-                std::cerr << "Exception in Stage2 thread: " << e.what() << std::endl;
-            }
-        });
-        stage2_thread.detach(); // Detach the thread to avoid issues with thread management
-    } catch (const std::exception& e) {
-        std::cerr << "Exception starting Stage2 thread: " << e.what() << std::endl;
-    }
-}
 
-void StormWorker::accept_result() {
+void StormWorker::accept_result_1() {
     auto conn = std::make_shared<tcp::socket>(io_context_);
-    result_acceptor_.async_accept(*conn, 
+    result_acceptors_[0].async_accept(*conn, 
         [this, conn](boost::system::error_code ec) {
             if (!ec) {
                 std::cout << "Stage1 result connection from master: " 
                             << conn->remote_endpoint() << std::endl;
-                result_socket_ = conn;
+                result_socket_[0] = conn;
             }
-            accept_result();
+            accept_result_1();
+        });
+}
+
+void StormWorker::accept_result_2() {
+    auto conn = std::make_shared<tcp::socket>(io_context_);
+    result_acceptors_[1].async_accept(*conn, 
+        [this, conn](boost::system::error_code ec) {
+            if (!ec) {
+                std::cout << "Stage2 result connection from master: " 
+                            << conn->remote_endpoint() << std::endl;
+                result_socket_[1] = conn;
+            }
+            accept_result_2();
         });
 }
 
@@ -241,7 +233,7 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
         std::vector<std::pair<std::string, std::string>> tuples;
         for (const auto& result : results) {
             size_t delimiter_pos = result.find('|');
-            if (delimiter_pos != std::string::npos && result_socket_) {
+            if (delimiter_pos != std::string::npos && result_socket_[0]) {
                 std::string key = result.substr(0, delimiter_pos);
                 std::string value = result.substr(delimiter_pos + 1);
                 tuples.push_back({key, value});
@@ -258,7 +250,6 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
         local_log_file.close();
 
         boost::asio::post(io_context_, [this, stage, conn, tuples]() {
-            // async_send_result_to_master(stage, conn, tuples);
             async_append_to_storm_log_file(stage, conn, tuples);
         });
     }).detach();
@@ -270,18 +261,14 @@ void StormWorker::async_append_to_storm_log_file(int stage, std::shared_ptr<tcp:
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_append_file(local_log_path, log_filename, [this, dfs_client, local_log_path, stage, conn, tuples]() {
         std::remove(local_log_path.c_str());
-        if (stage == 1) {
-            async_send_result_to_master(stage, conn, tuples);
-        } else {
-            read_data(stage, conn);
-        }
+        async_send_result_to_master(stage, conn, tuples);
     });
 }
 
 void StormWorker::async_send_result_to_master(int stage, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
     StormMessage result_msg(RESULT, 0, tuples);
     std::string serialized_msg = serialize_storm_msg(result_msg);
-    boost::asio::async_write(*result_socket_, 
+    boost::asio::async_write(*result_socket_[stage-1], 
         boost::asio::buffer(serialized_msg + "\n"),
         [this, stage, conn](boost::system::error_code ec, std::size_t) {
             if (ec) {
@@ -294,7 +281,7 @@ void StormWorker::async_send_result_to_master(int stage, std::shared_ptr<tcp::so
 
 void StormWorker::async_wait_for_result_ack(int stage, std::shared_ptr<tcp::socket> conn) {
     auto buffer = std::make_shared<boost::asio::streambuf>();
-    boost::asio::async_read_until(*result_socket_, *buffer, '\n',
+    boost::asio::async_read_until(*result_socket_[stage-1], *buffer, '\n',
         [this, stage, conn, buffer](boost::system::error_code ec, std::size_t) {
             if (!ec) {
                 std::istream is(buffer.get());
@@ -313,68 +300,46 @@ void StormWorker::async_wait_for_result_ack(int stage, std::shared_ptr<tcp::sock
         });
 }
 
-void StormWorker::append_to_storm_log_file(int stage, int tupleId, const std::vector<std::string>& tuples) {
-    long long local_file_id;
-    {
-        std::lock_guard<std::mutex> lock(local_file_id_mutex_);
-        local_file_id = local_file_id_++;
-    }
+// bool StormWorker::read_storm_log_file(int stage, int tupleId, std::vector<std::string>& tuples) {
+//     long long local_file_id;
+//     {
+//         std::lock_guard<std::mutex> lock(local_file_id_mutex_);
+//         local_file_id = local_file_id_++;
+//     }
 
-    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
-    std::string log_line = std::to_string(tupleId) + " " + std::to_string(tuples.size()) + "\n";
-    for (const auto& tuple : tuples) {
-        log_line += tuple + "\n";
-    }
+//     std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+//     std::string local_log_path = log_filename + "_" + std::to_string(local_file_id) + ".local";
+//     dfs_client_->read_file(log_filename, local_log_path);
 
-    std::string local_log_path = log_filename + "_" + std::to_string(local_file_id) + ".local";
-    std::ofstream local_log_file(local_log_path, std::ios::app);
-    local_log_file << log_line;
-    local_log_file.close();
+//     std::ifstream local_log_file(local_log_path);
+//     if (!local_log_file.is_open()) {
+//         std::cerr << "Failed to open local log file: " << local_log_path << std::endl;
+//         return false;
+//     }
 
-    dfs_client_->append_file(local_log_path, log_filename);
-    std::remove(local_log_path.c_str());
-}
-
-bool StormWorker::read_storm_log_file(int stage, int tupleId, std::vector<std::string>& tuples) {
-    long long local_file_id;
-    {
-        std::lock_guard<std::mutex> lock(local_file_id_mutex_);
-        local_file_id = local_file_id_++;
-    }
-
-    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
-    std::string local_log_path = log_filename + "_" + std::to_string(local_file_id) + ".local";
-    dfs_client_->read_file(log_filename, local_log_path);
-
-    std::ifstream local_log_file(local_log_path);
-    if (!local_log_file.is_open()) {
-        std::cerr << "Failed to open local log file: " << local_log_path << std::endl;
-        return false;
-    }
-
-    std::string line;
-    getline(local_log_file, line); // Read the first line
-    bool find = false;
-    while (getline(local_log_file, line)) {
-        int id, numTuples;
-        std::stringstream ss(line);
-        ss >> id >> numTuples;
-        std::cout << "Read tupleId: " << id << ", numTuples: " << numTuples << std::endl;
-        std::cout << "Expected tupleId: " << tupleId << std::endl;
-        if (id == tupleId) {
-            for (int i = 0; i < numTuples; i++) {
-                getline(local_log_file, line);
-                tuples.push_back(line);
-            }
-            find = true;
-            break;
-        }
-        // skip the tuples
-        for (int i = 0; i < numTuples; i++) {
-            getline(local_log_file, line);
-        }
-    }
-    local_log_file.close();
-    std::remove(local_log_path.c_str());
-    return find;
-}
+//     std::string line;
+//     getline(local_log_file, line); // Read the first line
+//     bool find = false;
+//     while (getline(local_log_file, line)) {
+//         int id, numTuples;
+//         std::stringstream ss(line);
+//         ss >> id >> numTuples;
+//         std::cout << "Read tupleId: " << id << ", numTuples: " << numTuples << std::endl;
+//         std::cout << "Expected tupleId: " << tupleId << std::endl;
+//         if (id == tupleId) {
+//             for (int i = 0; i < numTuples; i++) {
+//                 getline(local_log_file, line);
+//                 tuples.push_back(line);
+//             }
+//             find = true;
+//             break;
+//         }
+//         // skip the tuples
+//         for (int i = 0; i < numTuples; i++) {
+//             getline(local_log_file, line);
+//         }
+//     }
+//     local_log_file.close();
+//     std::remove(local_log_path.c_str());
+//     return find;
+// }

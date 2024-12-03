@@ -191,7 +191,7 @@ void StormMaster::async_schedule_task(int stage, int index) {
 
     std::string worker = member.endpoint.address().to_string();
     std::string data_port = (stage == 1) ? std::to_string(WORKER_STAGE1_PORT) : std::to_string(WORKER_STAGE2_PORT);
-    std::string result_port = std::to_string(WORKER_RESULT_PORT);
+    std::string result_port = (stage == 1) ? std::to_string(WORKER_RESULT1_PORT) : std::to_string(WORKER_RESULT2_PORT);
 
     std::shared_ptr<Connection> conn;
     if (stage == 1) {
@@ -204,25 +204,46 @@ void StormMaster::async_schedule_task(int stage, int index) {
     boost::asio::async_connect(conn->data_socket, endpoints,
         [this, conn, stage, index, worker, data_port, result_port](boost::system::error_code ec, const tcp::endpoint& endpoint) {
             if (!ec) {
-                if (stage == 1) {
-                    tcp::resolver resolver(io_context_);
-                    auto result_endpoints = resolver.resolve(worker, result_port);
-                    boost::asio::async_connect(conn->result_socket, result_endpoints,
-                        [this, conn, stage, index, worker, result_port](boost::system::error_code ec, const tcp::endpoint& endpoint) {
-                            if (!ec) {
+                // if (stage == 1) {
+                //     tcp::resolver resolver(io_context_);
+                //     auto result_endpoints = resolver.resolve(worker, result_port);
+                //     boost::asio::async_connect(conn->result_socket, result_endpoints,
+                //         [this, conn, stage, index, worker, result_port](boost::system::error_code ec, const tcp::endpoint& endpoint) {
+                //             if (!ec) {
+                //                 std::lock_guard<std::mutex> lock(stage1_connections_mutex);
+                //                 std::cout << "Connected to Stage1 server at " << worker << std::endl;
+                //                 async_send_start_message(conn, stage, index);
+                //             } else {
+                //                 std::cerr << "Error connecting to server " << worker << " on port " 
+                //                         << result_port << ": " << ec.message() << std::endl;
+                //             }
+                //         });
+                // } else {
+                //     std::lock_guard<std::mutex> lock(stage2_connections_mutex);
+                //     std::cout << "Connected to Stage2 server at " << worker << std::endl;
+                //     async_send_start_message(conn, stage, index);
+                // }
+                tcp::resolver resolver(io_context_);
+                auto result_endpoints = resolver.resolve(worker, result_port);
+                boost::asio::async_connect(conn->result_socket, result_endpoints,
+                    [this, conn, stage, index, worker, result_port](boost::system::error_code ec, const tcp::endpoint& endpoint) {
+                        if (!ec) {
+                            if (stage == 1) {
                                 std::lock_guard<std::mutex> lock(stage1_connections_mutex);
                                 std::cout << "Connected to Stage1 server at " << worker << std::endl;
                                 async_send_start_message(conn, stage, index);
                             } else {
-                                std::cerr << "Error connecting to server " << worker << " on port " 
-                                        << result_port << ": " << ec.message() << std::endl;
+                                std::lock_guard<std::mutex> lock(stage2_connections_mutex);
+                                std::cout << "Connected to Stage2 server at " << worker << std::endl;
+                                async_send_start_message(conn, stage, index);
                             }
-                        });
-                } else {
-                    std::lock_guard<std::mutex> lock(stage2_connections_mutex);
-                    std::cout << "Connected to Stage2 server at " << worker << std::endl;
-                    async_send_start_message(conn, stage, index);
-                }
+                        } else {
+                            std::cerr << "Error connecting to server " << worker << " on port " 
+                                    << result_port << ": " << ec.message() << std::endl;
+                            // reschedule task
+                            async_schedule_task(stage, index);
+                        }
+                    });
             } else {
                 std::cerr << "Error connecting to server " << worker << " on port " 
                         << data_port << ": " << ec.message() << std::endl;
@@ -385,7 +406,7 @@ void StormMaster::async_read_result(std::shared_ptr<Connection> conn, int stage)
                         }
                         async_send_stage2_tuples(conn, tuples);
                     } else {
-                        //async_send_stage2_result(conn, message);
+                        ;
                     }
                 } else if (message.type == RESULT_END) {
                     // std::cout << "Received RESULT_END from " << conn->server_endpoint << std::endl;
@@ -467,6 +488,7 @@ void StormMaster::async_wait_for_stage2_ack(std::shared_ptr<Connection> conn, st
 
                 if (ack_msg.type == STORM_ACK) {
                     std::cout << "ACK received from stage2 worker." << std::endl;
+                    async_read_result(conn, 2);
                     async_send_stage2_tuples(stage1_conn, tuples);
                 } else {
                     std::cerr << "Unexpected message type received instead of ACK" << std::endl;
