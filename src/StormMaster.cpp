@@ -332,6 +332,8 @@ void StormMaster::post_read_local_file_line() {
         } else {
             std::cout << "Finished reading local file" << std::endl;
             src_file_stream_.close();
+            std::string local_filename = src_file_name_ + ".local";
+            std::remove(local_filename.c_str());
             //send_data_end();
         }
     }).detach();
