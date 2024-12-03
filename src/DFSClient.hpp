@@ -22,6 +22,7 @@ public:
     DFSClient(boost::asio::io_context& io_context, const std::string& server_ip, 
               unsigned short server_port, bool interactive_mode);
 
+    // async create file
     void async_create_file(std::string localfilename, std::string HyDFSfilename, std::function<void()> on_finish_callback);
     void async_send_create_message(std::string HyDFSfilename, std::function<void()> on_finish_callback);
     void async_wait_for_create_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback);
@@ -29,6 +30,13 @@ public:
     void async_wait_for_chunk_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback);
     void async_send_end_message(std::function<void()> on_finish_callback);
     void async_wait_for_write_ack(std::function<void()> on_finish_callback);
+
+    // async append file
+    void async_append_file(std::string localfilename, std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_send_append_message(std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_wait_for_append_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback);
+
+    // async read file
     void async_read_file(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback);
     void async_send_read_message(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback);
     void async_wait_for_read_ack(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback);
@@ -52,6 +60,7 @@ private:
     std::map<std::time_t, std::string> cache_time_map_;
 
     std::shared_ptr<std::ifstream> create_file_stream_;
+    std::shared_ptr<std::ifstream> append_file_stream_;
     std::shared_ptr<std::ofstream> read_file_stream_;
 
     void send_create_message(const std::string& file_path);

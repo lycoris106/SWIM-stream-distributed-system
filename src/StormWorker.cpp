@@ -248,14 +248,34 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             }
         }
 
+        std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+        std::string local_log_path = log_filename + ".local";
+        std::ofstream local_log_file(local_log_path, std::ios::app);
+        local_log_file << message.id << " " << tuples.size() << "\n";
+        for (const auto& tuple : tuples) {
+            local_log_file << tuple.first << "|" << tuple.second << "\n";
+        }
+        local_log_file.close();
+
         if (stage == 1) {
             boost::asio::post(io_context_, [this, stage, conn, tuples]() {
-                async_send_result_to_master(stage, conn, tuples);
+                // async_send_result_to_master(stage, conn, tuples);
+                async_append_to_storm_log_file(stage, conn, tuples);
             });
         } else if (stage == 2) {
             read_data(stage, conn);
         }
     }).detach();
+}
+
+void StormWorker::async_append_to_storm_log_file(int stage, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
+    std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+    std::string local_log_path = log_filename + ".local";
+    std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    dfs_client->async_append_file(local_log_path, log_filename, [this, dfs_client, local_log_path, stage, conn, tuples]() {
+        std::remove(local_log_path.c_str());
+        async_send_result_to_master(stage, conn, tuples);
+    });
 }
 
 void StormWorker::async_send_result_to_master(int stage, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
