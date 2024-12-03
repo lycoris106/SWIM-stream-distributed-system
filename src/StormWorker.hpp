@@ -36,8 +36,10 @@ private:
     void read_data(int stage, std::shared_ptr<tcp::socket> conn);
     void async_handle_message(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message);
     void async_send_ack(std::shared_ptr<tcp::socket> conn);
-    void run_op(int stage, StormMessage message, std::vector<std::string>& tuples);
+    void async_read_storm_log_file(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message);
+    void post_check_duplicates(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message);
     void post_run_op(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message);
+    void run_op(int stage, StormMessage message, std::vector<std::string>& tuples);
     void async_append_to_storm_log_file(int stage, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples);
     void async_send_result_to_master(int stage, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples);
     void async_wait_for_result_ack(int stage, std::shared_ptr<tcp::socket> conn);
