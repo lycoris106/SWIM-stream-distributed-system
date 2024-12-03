@@ -233,7 +233,7 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
         std::vector<std::pair<std::string, std::string>> tuples;
         for (const auto& result : results) {
             size_t delimiter_pos = result.find('|');
-            if (delimiter_pos != std::string::npos && result_socket_[0]) {
+            if (delimiter_pos != std::string::npos) {
                 std::string key = result.substr(0, delimiter_pos);
                 std::string value = result.substr(delimiter_pos + 1);
                 tuples.push_back({key, value});

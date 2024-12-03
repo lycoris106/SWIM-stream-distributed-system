@@ -406,7 +406,16 @@ void StormMaster::async_read_result(std::shared_ptr<Connection> conn, int stage)
                         }
                         async_send_stage2_tuples(conn, tuples);
                     } else {
-                        ;
+                        StormMessage ack_msg(STORM_ACK, "ACK", "Result forwarded");
+                        std::string serialized_ack = serialize_storm_msg(ack_msg);
+                        boost::asio::async_write(conn->result_socket, boost::asio::buffer(serialized_ack + "\n"),
+                            [conn](boost::system::error_code ec, std::size_t length) {
+                                if (!ec) {
+                                    std::cout << "Sent ACK to stage2 server: " << conn->server_endpoint << std::endl;
+                                } else {
+                                    std::cerr << "Error sending ACK to stage2 server " << conn->server_endpoint << ": " << ec.message() << std::endl;
+                                }
+                            });
                     }
                 } else if (message.type == RESULT_END) {
                     // std::cout << "Received RESULT_END from " << conn->server_endpoint << std::endl;
