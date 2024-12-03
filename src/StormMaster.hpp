@@ -49,10 +49,16 @@ private:
     std::mutex member_state__mutex_;
     Member local_member_;
 
+    int preq_tasks_left_;
+    std::mutex preq_tasks_left_mutex_;
     std::vector<std::shared_ptr<Connection>> stage1_connections_;
     std::mutex stage1_connections_mutex;
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::mutex stage2_connections_mutex;
+    std::shared_ptr<DFSClient> dfs_client_;
+
+    std::ifstream src_file_stream_;
+    int num_lines_read_;
 
     long long stage1_tuple_id_;
     std::mutex stage1_tuple_id_mutex_;
@@ -65,39 +71,22 @@ private:
 
     std::thread result_thread_;
 
-    std::shared_ptr<DFSClient> dfs_client_;
-
     void memberCallback(const std::vector<Member>& members);
     void joinCallback(const Member& member);
     void failureCallback(const Member& member);
     Member find_available_worker(int stage);
 
+    void create_storm_log(int stage);
+    void post_create_storm_log(int stage);
+    void read_source_file();
+    void post_read_source_file();
+    void async_schedule_task(int stage, int index);
+    void async_send_start_message(std::shared_ptr<Connection> conn, int stage, int index);
+    void post_read_local_file_line();
+    void async_send_file_line(std::pair<std::string, std::string> tuple);
+    void async_read_result(std::shared_ptr<Connection> conn, int stage);
+    void async_send_stage2_tuples(std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
     void init_stream_processing();
-    void create_storm_log_file(int stage);
-    bool schedule_task(int stage, int index);
-    bool connect_to_worker(const Member& member, int stage, int index);
-    void send_start_message(std::shared_ptr<Connection> conn, int stage);
-
-    void process_file();
-    void send_file_lines(std::ifstream& infile);
-    void send_data_end();
-
-    void start_reading_results(std::shared_ptr<Connection> conn);
-    void handle_stage2_response(
-        tcp::socket& data_socket,
-        std::shared_ptr<boost::asio::streambuf> stage2_buffer,
-        std::shared_ptr<Connection> conn);
-    
-    // void read_input();
-
-    std::vector<std::string> stormServers_;
-    std::vector<std::shared_ptr<Connection>> connections_;
-    std::mutex connections_mutex;
-
-    void select_servers();
-    void connect_to_servers();
-    void send_start_message();
-    void wait_for_acks();
 };
 
 #endif  // STORM_MASTER_HPP
