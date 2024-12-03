@@ -181,8 +181,8 @@ void DFSClient::async_append_file(std::string localfilename, std::string HyDFSfi
     auto self = shared_from_this(); // For capturing in lambda
 
     // Open the file asynchronously
-    append_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
-    if (!(*append_file_stream_)) {
+    create_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
+    if (!(*create_file_stream_)) {
         std::cerr << "Failed to open file: " << localfilename << std::endl;
         on_finish_callback();
         return;

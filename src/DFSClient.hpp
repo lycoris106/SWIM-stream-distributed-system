@@ -60,7 +60,6 @@ private:
     std::map<std::time_t, std::string> cache_time_map_;
 
     std::shared_ptr<std::ifstream> create_file_stream_;
-    std::shared_ptr<std::ifstream> append_file_stream_;
     std::shared_ptr<std::ofstream> read_file_stream_;
 
     void send_create_message(const std::string& file_path);
