@@ -103,8 +103,9 @@ Member StormMaster::find_available_worker(int stage) {
 
 void StormMaster::create_storm_log(int stage) {
     std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
-    dfs_client_->create_file(STORM_START_FILE, storm_log_filename);
-    src_file_stream_.open(src_file_name_);
+    std::lock_guard<std::mutex> lock(dfs_client_mutex_);
+    std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    dfs_client->create_file(STORM_START_FILE, storm_log_filename);
 }
 
 void StormMaster::post_create_storm_log(int stage) {
@@ -119,8 +120,32 @@ void StormMaster::post_create_storm_log(int stage) {
     }).detach();
 }
 
+void StormMaster::async_create_storm_log(int stage) {
+    // std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
+    // DFSClient client(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    // client.async_create_file(STORM_START_FILE, storm_log_filename, [this](){
+    //     if (--preq_tasks_left_ == 0) {
+    //         boost::asio::post(io_context_, [this]() {
+    //             post_read_local_file_line();
+    //         });
+    //     }
+    // });
+    std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
+    std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    dfs_client->async_create_file(STORM_START_FILE, storm_log_filename, [this, dfs_client](){
+        std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
+        std::cout << "async_create_storm_log -> Preq tasks left: " << preq_tasks_left_ << std::endl;
+        if (--preq_tasks_left_ == 0) {
+            boost::asio::post(io_context_, [this]() {
+                post_read_local_file_line();
+            });
+        }
+    });
+}
+
 void StormMaster::read_source_file() {
     std::string local_filename = src_file_name_ + ".local";
+    std::lock_guard<std::mutex> lock(dfs_client_mutex_);
     dfs_client_->read_file(src_file_name_, local_filename);
 }
 
@@ -134,6 +159,30 @@ void StormMaster::post_read_source_file() {
             });
         }
     }).detach();
+}
+
+void StormMaster::async_read_source_file() {
+    DFSClient client(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    // std::string local_filename = src_file_name_ + ".local";
+    // client.async_read_file(src_file_name_, local_filename, [this](){
+    //     if (--preq_tasks_left_ == 0) {
+    //         boost::asio::post(io_context_, [this]() {
+    //             post_read_local_file_line();
+    //         });
+    //     }
+    // });
+    std::string local_filename = src_file_name_ + ".local";
+    std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    dfs_client->async_read_file(src_file_name_, local_filename, [this, dfs_client, local_filename](){
+        src_file_stream_.open(local_filename);
+        std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
+        std::cout << "async_read_source_file -> Preq tasks left: " << preq_tasks_left_ << std::endl;
+        if (--preq_tasks_left_ == 0) {
+            boost::asio::post(io_context_, [this]() {
+                post_read_local_file_line();
+            });
+        }
+    });
 }
 
 void StormMaster::async_schedule_task(int stage, int index) {
@@ -210,6 +259,7 @@ void StormMaster::async_send_start_message(std::shared_ptr<Connection> conn, int
                                     if (std::all_of(stage1_connections_.begin(), stage1_connections_.end(),
                                         [](const auto& c) { return c != nullptr && c->ack_received; })) {
                                         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
+                                        std::cout << "async_send_start_message -> Preq tasks left: " << preq_tasks_left_ << std::endl;
                                         if (--preq_tasks_left_ == 0) {
                                             boost::asio::post(io_context_, [this]() {
                                                 post_read_local_file_line();
@@ -222,6 +272,7 @@ void StormMaster::async_send_start_message(std::shared_ptr<Connection> conn, int
                                     if (std::all_of(stage2_connections_.begin(), stage2_connections_.end(),
                                         [](const auto& c) { return c != nullptr && c->ack_received; })) {
                                         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
+                                        std::cout << "async_send_start_message -> Preq tasks left: " << preq_tasks_left_ << std::endl;
                                         if (--preq_tasks_left_ == 0) {
                                             boost::asio::post(io_context_, [this]() {
                                                 post_read_local_file_line();
@@ -251,10 +302,12 @@ void StormMaster::async_send_start_message(std::shared_ptr<Connection> conn, int
 void StormMaster::post_read_local_file_line() {
     std::thread([this]() {
         std::string line;
+        std::cout << "Starting to read local file line" << std::endl;
         if (std::getline(src_file_stream_, line)) {
             std::string key = src_file_name_ + ":" + std::to_string(num_lines_read_++);
             async_send_file_line({key, line});
         } else {
+            std::cout << "Finished reading local file" << std::endl;
             //send_data_end();
         }
     }).detach();
@@ -417,11 +470,17 @@ void StormMaster::init_stream_processing() {
 
     num_lines_read_ = 0;
 
-    boost::asio::post(io_context_, [this]() {
-        post_create_storm_log(1);
-        post_create_storm_log(2);
-        post_read_source_file();
-    });
+    // boost::asio::post(io_context_, [this]() {
+    //     // post_create_storm_log(1);
+    //     // post_create_storm_log(2);
+    //     // post_read_source_file();
+    //     async_create_storm_log(1);
+    //     async_create_storm_log(2);
+    //     async_read_source_file();
+    // });
+    async_create_storm_log(1);
+    async_create_storm_log(2);
+    async_read_source_file();
 
     stage1_connections_.resize(num_tasks_, nullptr);
     stage2_connections_.resize(num_tasks_, nullptr);

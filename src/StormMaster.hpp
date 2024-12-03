@@ -57,6 +57,7 @@ private:
     std::vector<std::shared_ptr<Connection>> stage2_connections_;
     std::mutex stage2_connections_mutex;
     std::shared_ptr<DFSClient> dfs_client_;
+    std::mutex dfs_client_mutex_;
 
     std::ifstream src_file_stream_;
     int num_lines_read_;
@@ -79,8 +80,10 @@ private:
 
     void create_storm_log(int stage);
     void post_create_storm_log(int stage);
+    void async_create_storm_log(int stage);
     void read_source_file();
     void post_read_source_file();
+    void async_read_source_file();
     void async_schedule_task(int stage, int index);
     void async_send_start_message(std::shared_ptr<Connection> conn, int stage, int index);
     void post_read_local_file_line();

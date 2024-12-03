@@ -9,6 +9,7 @@
 #include <chrono>
 #include "DFSCommon.hpp"
 #include "DFSMessage.hpp"
+#include <memory>
 
 #define COORDINATOR_IP "localhost"
 //#define COORDINATOR_PORT 4950
@@ -16,10 +17,23 @@
 
 using boost::asio::ip::tcp;
 
-class DFSClient {
+class DFSClient : public std::enable_shared_from_this<DFSClient> {
 public:
     DFSClient(boost::asio::io_context& io_context, const std::string& server_ip, 
               unsigned short server_port, bool interactive_mode);
+
+    void async_create_file(std::string localfilename, std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_send_create_message(std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_wait_for_create_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_send_chunk_message(std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_wait_for_chunk_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback);
+    void async_send_end_message(std::function<void()> on_finish_callback);
+    void async_wait_for_write_ack(std::function<void()> on_finish_callback);
+    void async_read_file(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback);
+    void async_send_read_message(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback);
+    void async_wait_for_read_ack(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback);
+    void async_read_chunk_message(std::function<void()> on_finish_callback);
+    void async_send_read_chunk_ack(std::function<void()> on_finish_callback);
 
     void create_file(const std::string& localfilename, const std::string& HyDFSfilename);
     void append_file(const std::string& localfilename, const std::string& HyDFSfilename);
@@ -36,6 +50,9 @@ private:
     unsigned short server_port_;
     std::unordered_map<std::string, std::pair<std::string, std::time_t>> cache_map_;
     std::map<std::time_t, std::string> cache_time_map_;
+
+    std::shared_ptr<std::ifstream> create_file_stream_;
+    std::shared_ptr<std::ofstream> read_file_stream_;
 
     void send_create_message(const std::string& file_path);
     void send_append_message(const std::string& file_path);

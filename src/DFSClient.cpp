@@ -12,6 +12,280 @@ DFSClient::DFSClient(boost::asio::io_context& io_context, const std::string& ser
     }
 }
 
+void DFSClient::async_create_file(std::string localfilename, std::string HyDFSfilename, std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    // Open the file asynchronously
+    create_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
+    if (!(*create_file_stream_)) {
+        std::cerr << "Failed to open file: " << localfilename << std::endl;
+        on_finish_callback();
+        return;
+    }
+
+    tcp::resolver resolver(io_context_);
+    auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+    // Connect asynchronously
+    boost::asio::async_connect(socket_, endpoints, 
+        [this, self, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
+            if (ec) {
+                std::cerr << "Connect error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            // Send create message asynchronously
+            async_send_create_message(HyDFSfilename, on_finish_callback);
+        }
+    );
+}
+
+void DFSClient::async_send_create_message(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
+    DFSMessage message(CLIENT_CREATE, HyDFSfilename);
+    std::string serialized_message = serialize_message(message);
+    boost::asio::async_write(socket_, boost::asio::buffer(serialized_message),
+        [this, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, std::size_t /*length*/) {
+            if (ec) {
+                std::cerr << "Send create message error: " << ec.message() << std::endl;
+                on_finish_callback();
+            } else {
+                async_wait_for_create_ack(HyDFSfilename, on_finish_callback);
+            }
+        });
+}
+
+void DFSClient::async_wait_for_create_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    auto read_buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(socket_, *read_buffer, '\n',
+        [this, self, read_buffer, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, std::size_t length) {
+            if (ec) {
+                std::cerr << "Read create ack error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            std::istream is(read_buffer.get());
+            std::string data;
+            std::getline(is, data);
+
+            DFSMessage message = deserialize_message(data);
+            if (message.type == CLIENT_CREATE_ACK) {
+                std::cout << "File creation acknowledged by server." << std::endl;
+                async_send_chunk_message(HyDFSfilename, on_finish_callback);
+            } 
+            else {
+                std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+                on_finish_callback();
+            }
+        }
+    );
+}
+
+void DFSClient::async_send_chunk_message(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    std::size_t chunk_size = CHUNK_SIZE;
+    auto buffer = read_file_chunk(*create_file_stream_, chunk_size);
+    if (buffer.empty()) {
+        async_send_end_message(on_finish_callback);
+        return;
+    }
+
+    DFSMessage message(CLIENT_WRITE_CHUNK, std::string(buffer.data(), buffer.size()));
+    std::string serialized_message = serialize_message(message);
+    boost::asio::async_write(socket_, boost::asio::buffer(serialized_message),
+        [this, self, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, std::size_t /*length*/) {
+            if (ec) {
+                std::cerr << "Send chunk message error: " << ec.message() << std::endl;
+                on_finish_callback();
+            } else {
+                async_wait_for_chunk_ack(HyDFSfilename, on_finish_callback);
+            }
+        });
+}
+
+void DFSClient::async_wait_for_chunk_ack(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    auto read_buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(socket_, *read_buffer, '\n',
+        [this, self, read_buffer, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, std::size_t length) {
+            if (ec) {
+                std::cerr << "Read chunk ack error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            std::istream is(read_buffer.get());
+            std::string data;
+            std::getline(is, data);
+
+            DFSMessage message = deserialize_message(data);
+            if (message.type == CLIENT_WRITE_CHUNK_ACK) {
+                std::cout << "Chunk write acknowledged by server." << std::endl;
+                async_send_chunk_message(HyDFSfilename, on_finish_callback);
+            } 
+            else {
+                std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+                on_finish_callback();
+            }
+        }
+    );
+}
+
+void DFSClient::async_send_end_message(std::function<void()> on_finish_callback) {
+    DFSMessage message(CLIENT_WRITE_END, "");
+    std::string serialized_message = serialize_message(message);
+    boost::asio::async_write(socket_, boost::asio::buffer(serialized_message),
+        [this, on_finish_callback](const boost::system::error_code& ec, std::size_t /*length*/) {
+            if (ec) {
+                std::cerr << "Send end message error: " << ec.message() << std::endl;
+                on_finish_callback();
+            } else {
+                async_wait_for_write_ack(on_finish_callback);
+            }
+        });
+}
+
+void DFSClient::async_wait_for_write_ack(std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    auto read_buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(socket_, *read_buffer, '\n',
+        [self, read_buffer, on_finish_callback](const boost::system::error_code& ec, std::size_t length) {
+            if (ec) {
+                std::cerr << "Read end ack error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            std::istream is(read_buffer.get());
+            std::string data;
+            std::getline(is, data);
+
+            DFSMessage message = deserialize_message(data);
+            if (message.type == CLIENT_WRITE_ACK) {
+                std::cout << "File write successfully" << std::endl;
+            } 
+            else {
+                std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+            }
+            on_finish_callback();
+        }
+    );
+}
+
+void DFSClient::async_read_file(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    tcp::resolver resolver(io_context_);
+    auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+    // Connect asynchronously
+    boost::asio::async_connect(socket_, endpoints, 
+        [this, self, HyDFSfilename, localfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
+            if (ec) {
+                std::cerr << "Connect error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            async_send_read_message(HyDFSfilename, localfilename, on_finish_callback);
+        }
+    );
+}
+
+void DFSClient::async_send_read_message(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback) {
+    DFSMessage message(CLIENT_READ, HyDFSfilename);
+    std::string serialized_message = serialize_message(message);
+    boost::asio::async_write(socket_, boost::asio::buffer(serialized_message),
+        [this, HyDFSfilename, localfilename, on_finish_callback](const boost::system::error_code& ec, std::size_t /*length*/) {
+            if (ec) {
+                std::cerr << "Send read message error: " << ec.message() << std::endl;
+                on_finish_callback();
+            } else {
+                async_wait_for_read_ack(HyDFSfilename, localfilename, on_finish_callback);
+            }
+        });
+}
+
+void DFSClient::async_wait_for_read_ack(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    auto read_buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(socket_, *read_buffer, '\n',
+        [this, self, read_buffer, HyDFSfilename, localfilename, on_finish_callback](const boost::system::error_code& ec, std::size_t length) {
+            if (ec) {
+                std::cerr << "Read read ack error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            std::istream is(read_buffer.get());
+            std::string data;
+            std::getline(is, data);
+
+            DFSMessage message = deserialize_message(data);
+            if (message.type == CLIENT_READ_ACK) {
+                std::cout << "File read acknowledged by server." << std::endl;
+                read_file_stream_ = std::make_shared<std::ofstream>(localfilename, std::ios::binary);
+                async_read_chunk_message(on_finish_callback);
+            } 
+            else {
+                std::cerr << "Failed to receive acknowledgment from server." << std::endl;
+                on_finish_callback();
+            }
+        }
+    );
+}
+
+void DFSClient::async_read_chunk_message(std::function<void()> on_finish_callback) {
+    auto self = shared_from_this(); // For capturing in lambda
+
+    auto read_buffer = std::make_shared<boost::asio::streambuf>();
+    boost::asio::async_read_until(socket_, *read_buffer, '#',
+        [this, self, read_buffer, on_finish_callback](const boost::system::error_code& ec, std::size_t length) {
+            if (ec) {
+                std::cerr << "Read chunk error: " << ec.message() << std::endl;
+                on_finish_callback();
+                return;
+            }
+
+            std::istream is(read_buffer.get());
+            std::string data;
+            std::getline(is, data, '#');
+
+            DFSMessage message = deserialize_message(data);
+            if (message.type == CLIENT_READ_CHUNK) {
+                std::cout << "Chunk read acknowledged by server." << std::endl;
+                read_file_stream_->write(message.content.c_str(), message.content.size());
+                async_send_read_chunk_ack(on_finish_callback);
+            } else if (message.type == CLIENT_READ_END) {
+                std::cout << "File read successfully" << std::endl;
+                on_finish_callback();
+            }
+            else {
+                std::cerr << "Failed to receive chunk from server." << std::endl;
+            }
+        }
+    );
+}
+
+void DFSClient::async_send_read_chunk_ack(std::function<void()> on_finish_callback) {
+    DFSMessage message(CLIENT_READ_CHUNK_ACK, "");
+    std::string serialized_message = serialize_message(message);
+    boost::asio::async_write(socket_, boost::asio::buffer(serialized_message),
+        [this, on_finish_callback](const boost::system::error_code& ec, std::size_t /*length*/) {
+            if (ec) {
+                std::cerr << "Send read chunk ack error: " << ec.message() << std::endl;
+                on_finish_callback();
+            } else {
+                async_read_chunk_message(on_finish_callback);
+            }
+        });
+}
+
 void DFSClient::create_file(const std::string& localfilename, const std::string& HyDFSfilename) {
     std::ifstream file(localfilename, std::ios::binary);
     if (!file) {
