@@ -112,19 +112,34 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
                     stage2_output_file_.close();
                 stage2_output_file_.open(output_filename_, std::ios::app);
             }
-            //async_send_ack(conn);
-            read_data(stage, conn);
+            async_send_start_ack(stage, conn);
             break;
         case DATA:
             std::cout << "Received Stage" << stage << " DATA: key=" 
                         << message.get_first_key() << ", value=" << message.get_first_value() << std::endl;
-            //async_send_ack(conn);
             async_read_storm_log_file(stage, conn, message);
             break;
         default: 
             std::cerr << "Unknown message type received: " << message.type << std::endl;
             break;
     }
+}
+
+void StormWorker::async_send_start_ack(int stage, std::shared_ptr<tcp::socket> conn) {
+    auto ack_msg = std::make_shared<StormMessage>(STORM_ACK, "ACK", "Acknowledged");
+    auto serialized_msg = std::make_shared<std::string>(serialize_storm_msg(*ack_msg) + "\n");
+    
+    boost::asio::async_write(
+        *conn, 
+        boost::asio::buffer(*serialized_msg),
+        [this, stage, conn, serialized_msg](boost::system::error_code ec, std::size_t) {
+            if (ec) {
+                std::cerr << "Error sending ACK: " << ec.message() << std::endl;
+            } else {
+                read_data(stage, conn);
+            }
+        }
+    );
 }
 
 void StormWorker::async_read_storm_log_file(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
@@ -318,11 +333,12 @@ void StormWorker::async_send_result_to_master(int stage, long long tupleId, std:
     std::string serialized_msg = serialize_storm_msg(result_msg);
     boost::asio::async_write(*result_socket_[stage], 
         boost::asio::buffer(serialized_msg + "\n"),
-        [this, stage, conn](boost::system::error_code ec, std::size_t) {
+        [this, stage, conn, tupleId](boost::system::error_code ec, std::size_t) {
             if (ec) {
                 std::cerr << "Error sending result: " << ec.message() << std::endl;
             } else {
                 //async_wait_for_result_ack(stage, conn);
+                std::cout << "Sent result " << tupleId << " to master" << std::endl;
                 read_data(stage, conn);
             }
         });

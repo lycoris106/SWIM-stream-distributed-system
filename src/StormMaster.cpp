@@ -82,6 +82,7 @@ void StormMaster::failureCallback(const Member& member) {
 }
 
 Member StormMaster::find_available_worker(int stage) {
+    stage++;
     std::lock_guard<std::mutex> lock(member_state__mutex_);
     for (auto& member : member_state_) {
         if (member.first.endpoint != local_member_.endpoint && member.second == 0) {
@@ -279,18 +280,16 @@ void StormMaster::post_read_local_file_line() {
     std::thread([this]() {
         std::string line;
         std::cout << "Starting to read local file line" << std::endl;
-        if (std::getline(src_file_stream_, line)) {
+        while (std::getline(src_file_stream_, line)) {
             std::string key = src_file_name_ + ":" + std::to_string(num_lines_read_++);
             boost::asio::post(io_context_, [this, key, line]() {
                 async_push_kv_to_buffer(0, key, line);
-                post_read_local_file_line();
             });
-        } else {
-            std::cout << "Finished reading local file" << std::endl;
-            src_file_stream_.close();
-            std::string local_filename = src_file_name_ + ".local";
-            std::remove(local_filename.c_str());
         }
+        std::cout << "Finished reading local file" << std::endl;
+        src_file_stream_.close();
+        std::string local_filename = src_file_name_ + ".local";
+        std::remove(local_filename.c_str());
     }).detach();
 }
 
@@ -301,12 +300,15 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
         tuple_id = ++stage_tuple_ids_[stage];
     }
     StormMessage data_msg(DATA, tuple_id, key, value);
+    std::cout << "Push DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
     
     size_t key_hash = std::hash<std::string>{}(key);
     int task_index = key_hash % num_tasks_;
     std::lock_guard<std::mutex> lock(buffers_mutex_);
     buffers_[stage][task_index].push(data_msg);
+    std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
     if (buffers_[stage][task_index].size() == 1) {
+        std::cout << "Invoking async_process_buffer" << std::endl;
         async_process_buffer(stage, task_index);
     }
 }
@@ -321,14 +323,18 @@ void StormMaster::async_process_buffer(int stage, int task_index) {
             std::lock_guard<std::mutex> lock(stage_connections_mutex_);
             conn = stage_connections_[stage][task_index];
         }
+        std::cout << "Start processing buffer: " << message.get_first_key() << " -> " << message.get_first_value() << std::endl;
         boost::asio::async_write(conn->data_socket, boost::asio::buffer(serialize_storm_msg(message) + "\n"),
-            [this, stage, task_index, conn](boost::system::error_code ec, std::size_t length) {
+            [this, stage, task_index, conn, message](boost::system::error_code ec, std::size_t length) {
                 if (!ec) {
+                    std::cout << "Sent DATA message: " << message.get_first_key() << " -> " << message.get_first_value() << " to server " << conn->server_endpoint << std::endl;
                     async_wait_result(stage, task_index);
                 } else {
                     std::cerr << "Error sending DATA message to server " << conn->server_endpoint << ": " << ec.message() << std::endl;
                 }
             });
+    } else {
+        std::cout << "No more tuples to process" << std::endl;
     }
 }
 
@@ -340,6 +346,7 @@ void StormMaster::async_wait_result(int stage, int task_index) {
     }
 
     auto buffer = std::make_shared<boost::asio::streambuf>();
+    std::cout << "Waiting for RESULT from " << conn->server_endpoint << std::endl;
     boost::asio::async_read_until(conn->result_socket, *buffer, '\n',
         [this, stage, task_index, buffer, conn](boost::system::error_code ec, std::size_t length) {
             if (!ec) {
@@ -352,10 +359,13 @@ void StormMaster::async_wait_result(int stage, int task_index) {
                     std::cout << "Received RESULT from " << conn->server_endpoint << std::endl;
 
                     std::lock_guard<std::mutex> lock(buffers_mutex_);
-                    if (!buffers_[stage][task_index].empty() || buffers_[stage][task_index].front().id == message.id) {
-                        std::cerr << "Unexpected message id received instead of expected id" << std::endl;
+                    if (buffers_[stage][task_index].empty()) {
+                        std::cerr << "Unexpected empty buffer" << std::endl;
+                    } else if (buffers_[stage][task_index].front().id != message.id) {
+                        std::cerr << "Unexpected tuple id received" << std::endl;
+                    } else {
+                        buffers_[stage][task_index].pop();
                     }
-                    buffers_[stage][task_index].pop();
 
                     if (stage < num_stages_ - 1) {
                         for (const auto& kv : message.key_values) {
