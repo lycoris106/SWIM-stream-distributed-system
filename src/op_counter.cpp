@@ -1,44 +1,55 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+#include <sstream>
 
 int main() {
-    const std::string tmp_file = "tmp_line_count.tmp";
-    int total_count = 0;
-
-    // Check if the file exists and read the current total count
-    std::ifstream infile(tmp_file);
-    if (infile.is_open()) {
-        infile >> total_count;
-        infile.close();
-    } else {
-        // If the file doesn't exist, assume the line count is 0
-        total_count = 0;
-    }
-
-    int current_count = 0;
     std::string line;
+    std::string key;
+    std::string value;
+    std::string state_file_path;
+    int latest_count = 0;
 
-    // Read lines from stdin and count them
-    while (std::getline(std::cin, line)) {
-        ++current_count;
+    // Read the first line to get the target key
+    if (std::getline(std::cin, line)) {
+        std::istringstream line_stream(line);
+        std::getline(line_stream, key, '|');
+        std::getline(line_stream, value);
     }
 
-    // Update total line count
-    total_count += current_count;
-
-    // Write the updated count back to the file
-    std::ofstream outfile(tmp_file);
-    if (outfile.is_open()) {
-        outfile << total_count;
-        outfile.close();
-    } else {
-        std::cerr << "Error: Could not open file to write line count!" << std::endl;
-        return 1;
+    // Read the second line to get the state file path
+    if (std::getline(std::cin, line)) {
+        std::istringstream line_stream(line);
+        std::getline(line_stream, state_file_path);
     }
 
-    // Output the result to stdout
-    std::cout << "total_count|" << total_count << std::endl;
+    // Read the state file to get the latest count
+    std::ifstream state_file(state_file_path);
+    if (state_file.is_open()) {
+        std::string file_line;
+        std::getline(state_file, file_line); // Read the first line
+        
+        while (std::getline(state_file, file_line)) {
+            int id, numTuples;
+            std::stringstream ss(line);
+            ss >> id >> numTuples;
+            for (int i = 0; i < numTuples; i++) {
+                std::getline(state_file, file_line);
+                std::istringstream file_line_stream(file_line);
+                std::string file_key, file_value;
+                std::getline(file_line_stream, file_key, '|');
+                std::getline(file_line_stream, file_value);
+
+                if (file_key == key) {
+                    latest_count = std::stoi(file_value); // Update the latest count
+                }
+            }
+        }
+        
+        state_file.close();
+    }
+
+    std::cout << key << "|" << (latest_count + 1) << std::endl;
 
     return 0;
 }

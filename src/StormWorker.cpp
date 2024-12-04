@@ -100,9 +100,11 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             op_states_[stage] = message.id;
             if (stage == 1) {
                 stage1_log_filename_ = message.get_first_key() + ".1.stormlog";
+                state1_log_filename_ = message.get_first_key() + ".1.statelog";
             }
             else if (stage == 2) {
                 stage2_log_filename_ = message.get_first_key() + ".2.stormlog";
+                state2_log_filename_ = message.get_first_key() + ".2.statelog";
 
                 output_filename_ = message.get_first_key();
                 if (std::filesystem::exists(output_filename_)) {
@@ -196,7 +198,8 @@ void StormWorker::post_check_duplicates(int stage, std::shared_ptr<tcp::socket> 
             }
             local_log_file.close();
         }
-        std::remove(local_log_path.c_str());
+        if (find || !op_states_[stage])
+            std::remove(local_log_path.c_str());
 
         std::vector<std::pair<std::string, std::string>> tuples;
         for (const auto& result : results) {
@@ -286,7 +289,13 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
 
         // Write input
         std::string input = message.get_first_key() + "|" + message.get_first_value() + "\n";
+        std::string log_filename = (stage == 1) ? stage1_log_filename_ : stage2_log_filename_;
+        std::string local_log_path = log_filename + ".local";
         write(input_pipe[1], input.c_str(), input.length());
+        if (op_states_[stage]) {
+            input = local_log_path + "\n";
+            write(input_pipe[1], input.c_str(), input.length());
+        }
         close(input_pipe[1]);
 
         // Read results
@@ -311,6 +320,8 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
         
         for (const auto& tuple : tuples)
             std::cout << "Result: " << tuple << std::endl;
+        if (op_states_[stage])
+            std::remove(local_log_path.c_str());
 
         free(line);
         fclose(fp);

@@ -27,7 +27,9 @@ private:
     std::ofstream stage2_output_file_;
     std::string output_filename_;
     std::string stage1_log_filename_;
+    std::string state1_log_filename_;
     std::string stage2_log_filename_;
+    std::string state2_log_filename_;
 
     void accept_data1();
     void accept_data2();
