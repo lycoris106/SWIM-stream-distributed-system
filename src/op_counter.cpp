@@ -31,7 +31,7 @@ int main() {
         
         while (std::getline(state_file, file_line)) {
             int id, numTuples;
-            std::stringstream ss(line);
+            std::stringstream ss(file_line);
             ss >> id >> numTuples;
             for (int i = 0; i < numTuples; i++) {
                 std::getline(state_file, file_line);
