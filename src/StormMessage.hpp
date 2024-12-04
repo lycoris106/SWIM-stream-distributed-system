@@ -32,7 +32,7 @@ enum StormMessageType {
 class StormMessage {
 public:
     StormMessageType type;  // Type of the message
-    int id;                 // ID of the tuple
+    long long id;           // ID of the tuple
     // std::string key;
     // std::string content;    // Content of the message
     std::vector<std::pair<std::string, std::string>> key_values; // Multiple keys and values
@@ -48,12 +48,12 @@ public:
             key_values.push_back(std::make_pair(k, content));
          }
 
-    StormMessage(StormMessageType type, int i, const std::string& k, const std::string& content)
+    StormMessage(StormMessageType type, long long i, const std::string& k, const std::string& content)
          : type(type), id(i) {
             key_values.push_back(std::make_pair(k, content));
          }
 
-    StormMessage(StormMessageType type, int i, const std::vector<std::pair<std::string, std::string>>& kv)
+    StormMessage(StormMessageType type, long long i, const std::vector<std::pair<std::string, std::string>>& kv)
          : type(type), id(i), key_values(kv) {}
 
     std::string get_first_key() const {

@@ -45,6 +45,7 @@ private:
     tcp::acceptor acceptor_;
     boost::asio::posix::stream_descriptor input_stream_;
     boost::asio::streambuf input_buffer_;
+    int num_stages_;
     int num_tasks_;
 
     std::vector<std::pair<Member, int>> member_state_;
@@ -53,24 +54,24 @@ private:
 
     int preq_tasks_left_;
     std::mutex preq_tasks_left_mutex_;
-    std::vector<std::shared_ptr<Connection>> stage1_connections_;
-    std::mutex stage1_connections_mutex;
-    std::vector<std::shared_ptr<Connection>> stage2_connections_;
-    std::mutex stage2_connections_mutex;
+
+    std::vector<std::vector<std::shared_ptr<Connection>>> stage_connections_;
+    std::mutex stage_connections_mutex_;
 
     std::ifstream src_file_stream_;
     int num_lines_read_;
 
-    long long stage1_tuple_id_;
-    std::mutex stage1_tuple_id_mutex_;
-    long long stage2_tuple_id_;
-    std::mutex stage2_tuple_id_mutex_;
     std::string op1_filename_;  // For stage 1
     bool state1_;
     std::string op2_filename_;  // For stage 2
     bool state2_;
     std::string src_file_name_;
     std::string dst_file_name_;
+
+    std::vector<std::vector<std::queue<StormMessage>>> buffers_;
+    std::mutex buffers_mutex_;
+    std::vector<long long> stage_tuple_ids_;
+    std::mutex stage_tuple_ids_mutex_;
 
     void memberCallback(const std::vector<Member>& members);
     void joinCallback(const Member& member);
@@ -81,20 +82,21 @@ private:
     void async_create_storm_log(int stage);
     void async_create_state_log(int stage);
     void async_read_source_file();
-    void async_schedule_task(int stage, int index);
+    void async_schedule_task(int stage, int task_index);
     void async_send_start_message(std::shared_ptr<Connection> conn, int stage, int index);
     void post_read_local_file_line();
-    void async_send_file_line(std::pair<std::string, std::string> tuple);
-    void async_read_result(std::shared_ptr<Connection> conn, int stage);
-    void async_send_stage2_tuples(std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
-    void async_wait_for_stage2_ack(std::shared_ptr<Connection> conn, std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
+    void async_push_kv_to_buffer(int stage, std::string key, std::string value);
+    void async_process_buffer(int stage, int task_index);
+    void async_wait_result(int stage, int task_index);
 
-    // std::shared_ptr<DFSClient> dfs_client_;
-    // std::mutex dfs_client_mutex_;
-    // void create_storm_log(int stage);
-    // void post_create_storm_log(int stage);
-    // void read_source_file();
-    // void post_read_source_file();
+    // long long stage1_tuple_id_;
+    // std::mutex stage1_tuple_id_mutex_;
+    // long long stage2_tuple_id_;
+    // std::mutex stage2_tuple_id_mutex_;
+    // void async_send_file_line(std::pair<std::string, std::string> tuple);
+    // void async_read_result(std::shared_ptr<Connection> conn, int stage);
+    // void async_send_stage2_tuples(std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
+    // void async_wait_for_stage2_ack(std::shared_ptr<Connection> conn, std::shared_ptr<Connection> stage1_conn, std::shared_ptr<std::queue<std::pair<std::string, std::string>>> tuples);
 };
 
 #endif  // STORM_MASTER_HPP
