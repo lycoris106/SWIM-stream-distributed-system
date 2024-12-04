@@ -5,34 +5,24 @@ StormWorker::StormWorker(boost::asio::io_context& io_context, const int (&stage_
     
     for (int i = 0; i < NUM_STAGES; ++i) {
         data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage_data_ports[i]));
+        accept_data(i);
     }
-
-    accept_data();
 }
 
 StormWorker::~StormWorker() {
     io_context_.stop();
 }
 
-void StormWorker::accept_data() {
+void StormWorker::accept_data(int stage) {
     auto conn = std::make_shared<tcp::socket>(io_context_);
-    data_acceptors_[0].async_accept(*conn, 
-        [this, conn](boost::system::error_code ec) {
+    data_acceptors_[stage].async_accept(*conn, 
+        [this, stage, conn](boost::system::error_code ec) {
             if (!ec) {
                 std::cout << "Stage1 data connection from master: " 
                             << conn->remote_endpoint() << std::endl;
-                // read_data(0, conn);
-                // check ports to determine stage
-                int stage = 0;
-                for (int i = 0; i < NUM_STAGES; ++i) {
-                    if (data_acceptors_[i].local_endpoint().port() == conn->local_endpoint().port()) {
-                        stage = i;
-                        break;
-                    }
-                }
                 read_data(stage, conn);
             }
-            accept_data();
+            accept_data(stage);
         });
 }
 
@@ -62,7 +52,7 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             op_filenames_[stage] = message.get_first_value();
             op_states_[stage] = message.id;
             stage_log_filenames_[stage] = message.get_first_key() + "." + std::to_string(stage) + ".stormlog";
-            if (stage == 2) {
+            if (stage == 1) {
                 output_filename_ = message.get_first_key();
                 if (std::filesystem::exists(output_filename_)) {
                     std::filesystem::remove(output_filename_);

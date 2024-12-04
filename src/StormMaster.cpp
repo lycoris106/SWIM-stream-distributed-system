@@ -41,13 +41,15 @@ void StormMaster::process_command(const std::string& command) {
     std::string storm, op1, state1, op2, state2, src_file, dst_file, num_tasks;
 
     if (command_stream >> storm >> op1 >> state1 >> op2 >> state2 >> src_file >> dst_file >> num_tasks) {
+        num_stages_ = NUM_STAGES;
+        op_filenames_.resize(num_stages_);
         op_filenames_[0] = op1;
         op_filenames_[1] = op2;
+        op_states_.resize(num_stages_);
         op_states_[0] = state1 == "1";
         op_states_[1] = state2 == "1";
         src_file_name_ = src_file;
         dst_file_name_ = dst_file;
-        num_stages_ = NUM_STAGES;
         num_tasks_ = std::stoi(num_tasks);
 
         init_stream_processing();
@@ -98,8 +100,11 @@ bool StormMaster::find_available_worker(int stage, Member& member) {
 }
 
 void StormMaster::init_stream_processing() {
-    for (auto& ms : member_states_) {
-        ms.second.clear();
+    {
+        std::lock_guard<std::mutex> lock(member_states_mutex_);
+        for (auto& ms : member_states_) {
+            ms.second.clear();
+        }
     }
 
     preq_tasks_left_ = num_stages_ + 2;   // create num_stages_ log files, read source file, schedule tasks
@@ -134,8 +139,8 @@ void StormMaster::async_create_storm_log(int stage) {
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_create_file(STORM_START_FILE, storm_log_filename, [this, dfs_client](){
         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
-        std::cout << "async_create_storm_log -> Preq tasks left: " << preq_tasks_left_ << std::endl;
-        if (--preq_tasks_left_ == 0) {
+        std::cout << "async_create_storm_log -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
+        if (preq_tasks_left_ == 0) {
             boost::asio::post(io_context_, [this]() {
                 post_read_local_file_line();
             });
@@ -149,8 +154,8 @@ void StormMaster::async_read_source_file() {
     dfs_client->async_read_file(src_file_name_, local_filename, [this, dfs_client, local_filename](){
         src_file_stream_.open(local_filename);
         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
-        std::cout << "async_read_source_file -> Preq tasks left: " << preq_tasks_left_ << std::endl;
-        if (--preq_tasks_left_ == 0) {
+        std::cout << "async_read_source_file -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
+        if (preq_tasks_left_ == 0) {
             boost::asio::post(io_context_, [this]() {
                 post_read_local_file_line();
             });

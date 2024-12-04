@@ -27,7 +27,7 @@ private:
     std::string output_filename_;
     std::ofstream stage2_output_file_;
 
-    void accept_data();
+    void accept_data(int stage);
     void read_data(int stage, std::shared_ptr<tcp::socket> conn);
     void async_handle_message(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message);
     void async_send_start_ack(int stage, std::shared_ptr<tcp::socket> conn);
