@@ -304,10 +304,16 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
     
     size_t key_hash = std::hash<std::string>{}(key);
     int task_index = key_hash % num_tasks_;
-    std::lock_guard<std::mutex> lock(buffers_mutex_);
-    buffers_[stage][task_index].push(data_msg);
-    std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
-    if (buffers_[stage][task_index].size() == 1) {
+    bool process_buffer = false;
+    {
+        std::lock_guard<std::mutex> lock(buffers_mutex_);
+        if (buffers_[stage][task_index].empty()) {
+            process_buffer = true;
+        }
+        buffers_[stage][task_index].push(data_msg);
+        std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
+    }
+    if (process_buffer) {
         std::cout << "Invoking async_process_buffer" << std::endl;
         async_process_buffer(stage, task_index);
     }
@@ -357,19 +363,20 @@ void StormMaster::async_wait_result(int stage, int task_index) {
 
                 if (message.type == RESULT) {
                     std::cout << "Received RESULT from " << conn->server_endpoint << std::endl;
+                    {
+                        std::lock_guard<std::mutex> lock(buffers_mutex_);
+                        if (buffers_[stage][task_index].empty()) {
+                            std::cerr << "Unexpected empty buffer" << std::endl;
+                        } else if (buffers_[stage][task_index].front().id != message.id) {
+                            std::cerr << "Unexpected tuple id received" << std::endl;
+                        } else {
+                            buffers_[stage][task_index].pop();
+                        }
 
-                    std::lock_guard<std::mutex> lock(buffers_mutex_);
-                    if (buffers_[stage][task_index].empty()) {
-                        std::cerr << "Unexpected empty buffer" << std::endl;
-                    } else if (buffers_[stage][task_index].front().id != message.id) {
-                        std::cerr << "Unexpected tuple id received" << std::endl;
-                    } else {
-                        buffers_[stage][task_index].pop();
-                    }
-
-                    if (stage < num_stages_ - 1) {
-                        for (const auto& kv : message.key_values) {
-                            async_push_kv_to_buffer(stage+1, kv.first, kv.second);
+                        if (stage < num_stages_ - 1) {
+                            for (const auto& kv : message.key_values) {
+                                async_push_kv_to_buffer(stage+1, kv.first, kv.second);
+                            }
                         }
                     }
                     async_process_buffer(stage, task_index);
