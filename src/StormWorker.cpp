@@ -99,10 +99,10 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             op_filenames_[stage] = message.get_first_value();
             op_states_[stage] = message.id;
             if (stage == 0) {
-                stage1_log_filename_ = message.get_first_key() + ".1.stormlog";
+                stage1_log_filename_ = message.get_first_key() + ".0.stormlog";
             }
             else if (stage == 1) {
-                stage2_log_filename_ = message.get_first_key() + ".2.stormlog";
+                stage2_log_filename_ = message.get_first_key() + ".1.stormlog";
 
                 output_filename_ = message.get_first_key();
                 if (std::filesystem::exists(output_filename_)) {
