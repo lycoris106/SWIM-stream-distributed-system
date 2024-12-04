@@ -1,75 +1,38 @@
 #include "StormWorker.hpp"
 
-StormWorker::StormWorker(boost::asio::io_context& io_context, int stage1_data_port, int stage1_result_port, int stage2_data_port, int stage2_result_port):
+StormWorker::StormWorker(boost::asio::io_context& io_context, const int (&stage_data_ports)[NUM_STAGES]):
     io_context_(io_context) {
     
-    data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_data_port));
-    result_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage1_result_port));
-    data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_data_port));
-    result_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage2_result_port));
+    for (int i = 0; i < NUM_STAGES; ++i) {
+        data_acceptors_.emplace_back(io_context, tcp::endpoint(tcp::v4(), stage_data_ports[i]));
+    }
 
-    result_socket_[0] = nullptr;
-    result_socket_[1] = nullptr;
-
-    accept_data1();
-    accept_data2();
-    accept_result_1();
-    accept_result_2();
+    accept_data();
 }
 
 StormWorker::~StormWorker() {
     io_context_.stop();
 }
 
-void StormWorker::accept_data1() {
+void StormWorker::accept_data() {
     auto conn = std::make_shared<tcp::socket>(io_context_);
     data_acceptors_[0].async_accept(*conn, 
         [this, conn](boost::system::error_code ec) {
             if (!ec) {
                 std::cout << "Stage1 data connection from master: " 
                             << conn->remote_endpoint() << std::endl;
-                read_data(0, conn);
+                // read_data(0, conn);
+                // check ports to determine stage
+                int stage = 0;
+                for (int i = 0; i < NUM_STAGES; ++i) {
+                    if (data_acceptors_[i].local_endpoint().port() == conn->local_endpoint().port()) {
+                        stage = i;
+                        break;
+                    }
+                }
+                read_data(stage, conn);
             }
-            accept_data1();
-        });
-}
-
-void StormWorker::accept_data2() {
-    auto conn = std::make_shared<tcp::socket>(io_context_);
-    data_acceptors_[1].async_accept(*conn, 
-        [this, conn](boost::system::error_code ec) {
-            if (!ec) {
-                std::cout << "Stage2 data connection from master: " 
-                            << conn->remote_endpoint() << std::endl;
-                read_data(1, conn);
-            }
-            accept_data2();
-        });
-}
-
-void StormWorker::accept_result_1() {
-    auto conn = std::make_shared<tcp::socket>(io_context_);
-    result_acceptors_[0].async_accept(*conn, 
-        [this, conn](boost::system::error_code ec) {
-            if (!ec) {
-                std::cout << "Stage1 result connection from master: " 
-                            << conn->remote_endpoint() << std::endl;
-                result_socket_[0] = conn;
-            }
-            accept_result_1();
-        });
-}
-
-void StormWorker::accept_result_2() {
-    auto conn = std::make_shared<tcp::socket>(io_context_);
-    result_acceptors_[1].async_accept(*conn, 
-        [this, conn](boost::system::error_code ec) {
-            if (!ec) {
-                std::cout << "Stage2 result connection from master: " 
-                            << conn->remote_endpoint() << std::endl;
-                result_socket_[1] = conn;
-            }
-            accept_result_2();
+            accept_data();
         });
 }
 
@@ -98,12 +61,8 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
                         << message.get_first_value() << std::endl;
             op_filenames_[stage] = message.get_first_value();
             op_states_[stage] = message.id;
-            if (stage == 0) {
-                stage1_log_filename_ = message.get_first_key() + ".0.stormlog";
-            }
-            else if (stage == 1) {
-                stage2_log_filename_ = message.get_first_key() + ".1.stormlog";
-
+            stage_log_filenames_[stage] = message.get_first_key() + "." + std::to_string(stage) + ".stormlog";
+            if (stage == 2) {
                 output_filename_ = message.get_first_key();
                 if (std::filesystem::exists(output_filename_)) {
                     std::filesystem::remove(output_filename_);
@@ -126,7 +85,7 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
 }
 
 void StormWorker::async_send_start_ack(int stage, std::shared_ptr<tcp::socket> conn) {
-    auto ack_msg = std::make_shared<StormMessage>(STORM_ACK, "ACK", "Acknowledged");
+    auto ack_msg = std::make_shared<StormMessage>(START_ACK, "ACK", "Acknowledged");
     auto serialized_msg = std::make_shared<std::string>(serialize_storm_msg(*ack_msg) + "\n");
     
     boost::asio::async_write(
@@ -143,7 +102,7 @@ void StormWorker::async_send_start_ack(int stage, std::shared_ptr<tcp::socket> c
 }
 
 void StormWorker::async_read_storm_log_file(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
-    std::string log_filename = (stage == 0) ? stage1_log_filename_ : stage2_log_filename_;
+    std::string log_filename = stage_log_filenames_[stage];
     std::string local_log_path = log_filename + ".local";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_read_file(log_filename, local_log_path, [this, dfs_client, local_log_path, stage, conn, message]() {
@@ -155,7 +114,7 @@ void StormWorker::async_read_storm_log_file(int stage, std::shared_ptr<tcp::sock
 
 void StormWorker::post_check_duplicates(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
     std::thread([this, stage, conn, message]() {
-        std::string log_filename = (stage == 0) ? stage1_log_filename_ : stage2_log_filename_;
+        std::string log_filename = stage_log_filenames_[stage];
         std::string local_log_path = log_filename + ".local";
         std::ifstream local_log_file(local_log_path);
         bool find = false;
@@ -225,7 +184,7 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             }
         }
 
-        std::string log_filename = (stage == 0) ? stage1_log_filename_ : stage2_log_filename_;
+        std::string log_filename = stage_log_filenames_[stage];
         std::string local_log_path = log_filename + ".local";
         std::ofstream local_log_file(local_log_path, std::ios::app);
         local_log_file << message.id << " " << tuples.size() << "\n";
@@ -275,7 +234,7 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
 
         // Write input
         std::string input = message.get_first_key() + "|" + message.get_first_value() + "\n";
-        std::string log_filename = (stage == 0) ? stage1_log_filename_ : stage2_log_filename_;
+        std::string log_filename = stage_log_filenames_[stage];
         std::string local_log_path = log_filename + ".local";
         write(input_pipe[1], input.c_str(), input.length());
         if (op_states_[stage]) {
@@ -295,11 +254,9 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
             if (!result_line.empty() && result_line.back() == '\n') {
                 result_line.pop_back();
             }
+            tuples.push_back(result_line);
 
-            if (stage == 0) {
-                tuples.push_back(result_line);
-            } else if (stage == 1 && stage2_output_file_.is_open()) {
-                tuples.push_back(result_line);
+            if (stage == 1 && stage2_output_file_.is_open()) {
                 stage2_output_file_ << result_line << std::endl;
             }
         }
@@ -319,7 +276,7 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
 }
 
 void StormWorker::async_append_to_storm_log_file(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
-    std::string log_filename = (stage == 0) ? stage1_log_filename_ : stage2_log_filename_;
+    std::string log_filename = stage_log_filenames_[stage];
     std::string local_log_path = log_filename + ".local";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_append_file(local_log_path, log_filename, [this, dfs_client, local_log_path, stage, tupleId, conn, tuples]() {
@@ -331,52 +288,14 @@ void StormWorker::async_append_to_storm_log_file(int stage, long long tupleId, s
 void StormWorker::async_send_result_to_master(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
     StormMessage result_msg(RESULT, tupleId, tuples);
     std::string serialized_msg = serialize_storm_msg(result_msg);
-    boost::asio::async_write(*result_socket_[stage], 
+    boost::asio::async_write(*conn, 
         boost::asio::buffer(serialized_msg + "\n"),
         [this, stage, conn, tupleId](boost::system::error_code ec, std::size_t) {
             if (ec) {
                 std::cerr << "Error sending result: " << ec.message() << std::endl;
             } else {
-                //async_wait_for_result_ack(stage, conn);
                 std::cout << "Sent result " << tupleId << " to master" << std::endl;
                 read_data(stage, conn);
             }
         });
 }
-
-
-// void StormWorker::async_send_ack(std::shared_ptr<tcp::socket> conn) {
-//     auto ack_msg = std::make_shared<StormMessage>(STORM_ACK, "ACK", "Acknowledged");
-//     auto serialized_msg = std::make_shared<std::string>(serialize_storm_msg(*ack_msg) + "\n");
-    
-//     boost::asio::async_write(
-//         *conn, 
-//         boost::asio::buffer(*serialized_msg),
-//         [serialized_msg](boost::system::error_code ec, std::size_t) {
-//             if (ec) {
-//                 std::cerr << "Error sending ACK: " << ec.message() << std::endl;
-//             }
-//         }
-//     );
-// }
-
-// void StormWorker::async_wait_for_result_ack(int stage, std::shared_ptr<tcp::socket> conn) {
-//     auto buffer = std::make_shared<boost::asio::streambuf>();
-//     boost::asio::async_read_until(*result_socket_[stage], *buffer, '\n',
-//         [this, stage, conn, buffer](boost::system::error_code ec, std::size_t) {
-//             if (!ec) {
-//                 std::istream is(buffer.get());
-//                 std::string message_line;
-//                 std::getline(is, message_line);
-//                 auto message = deserialize_storm_msg(message_line);
-
-//                 if (message.type != STORM_ACK) {
-//                     std::cerr << "Unexpected message type received instead of ACK" << std::endl;
-//                 } else {
-//                     read_data(stage, conn);
-//                 }
-//             } else {
-//                 std::cerr << "Error waiting for ACK: " << ec.message() << std::endl;
-//             }
-//         });
-// }

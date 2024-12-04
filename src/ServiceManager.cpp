@@ -4,6 +4,8 @@
 #include "StormMaster.hpp"
 #include "StormWorker.hpp"
 
+extern const int WORKER_STAGE_PORT[NUM_STAGES];
+
 void read_input(boost::asio::posix::stream_descriptor& input_stream, 
                 boost::asio::streambuf& input_buffer, 
                 SWIM_server* swim_server,
@@ -85,7 +87,7 @@ int main(int argc, char* argv[]) {
             // DFSServer dfs_server(io_context, DFS_PORT, swim_server);  // Use DFS_PORT
             // read_input(input_stream, input_buffer, &dfs_server, nullptr);
             SWIM_server swim_server(io_context, STORM_PORT);
-            StormWorker storm_worker(io_context, WORKER_STAGE1_PORT, WORKER_RESULT1_PORT, WORKER_STAGE2_PORT, WORKER_RESULT2_PORT);  // Use WORKER_PORT
+            StormWorker storm_worker(io_context, WORKER_STAGE_PORT);  // Use WORKER_PORT
             read_input(input_stream, input_buffer, &swim_server, nullptr, nullptr);
             io_context.run();
         }

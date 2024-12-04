@@ -14,19 +14,15 @@
 #include <boost/serialization/utility.hpp>
 
 #define STORM_PORT 5550
-#define WORKER_STAGE1_PORT 5551
-#define WORKER_RESULT1_PORT 5552
-#define WORKER_STAGE2_PORT 5553
-#define WORKER_RESULT2_PORT 5554
 
+const int NUM_STAGES = 2;
+const int WORKER_STAGE_PORT[NUM_STAGES] = {5551, 5552};
 
 enum StormMessageType {
-    START,    // Indicates the start of a stage
-    DATA,     // For sending lines of the file
-    DATA_END, // All stage data sent to server
-    STORM_ACK,      // Acknowledgment from server or master
-    RESULT,    // Result of operation
-    RESULT_END
+    START,          // Indicates the start of a stage
+    START_ACK,      // Acknowledgment from server or master
+    DATA,           // For sending lines of the file
+    RESULT,         // Result of operation
 };
 
 class StormMessage {
