@@ -57,7 +57,7 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             op_states_[stage] = message.id;
             op_filenames_[stage] = message.key_values[0].first;
             op_args_[stage] = message.key_values[0].second;
-            stage_log_filenames_[stage] = message.get_first_key() + "." + std::to_string(stage) + ".stormlog";
+            stage_log_filenames_[stage] = message.key_values[1].first + "." + std::to_string(stage) + ".stormlog";
             if (stage == 1) {
                 output_filename_ = message.key_values[1].first;
                 if (std::filesystem::exists(output_filename_)) {
@@ -186,16 +186,16 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             }
         }
 
-        std::string log_filename = stage_log_filenames_[stage];
-        std::string local_log_path = log_filename + ".local";
-        std::ofstream local_log_file(local_log_path, std::ios::app);
-        local_log_file << message.id << " " << tuples.size() << "\n";
-        for (const auto& tuple : tuples) {
-            local_log_file << tuple.first << "|" << tuple.second << "\n";
-        }
-        local_log_file.close();
-
         if (op_states_[stage]) {
+            std::string log_filename = stage_log_filenames_[stage];
+            std::string local_log_path = log_filename + ".local";
+            std::ofstream local_log_file(local_log_path, std::ios::app);
+            local_log_file << message.id << " " << tuples.size() << "\n";
+            for (const auto& tuple : tuples) {
+                local_log_file << tuple.first << "|" << tuple.second << "\n";
+            }
+            local_log_file.close();
+
             boost::asio::post(io_context_, [this, stage, message, conn, tuples]() {
                 async_append_to_storm_log_file(stage, message.id, conn, tuples);
             });
