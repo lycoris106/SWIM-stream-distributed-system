@@ -38,9 +38,9 @@ StormMaster::~StormMaster() {
 void StormMaster::process_command(const std::string& command) {
     // Parse command and extract parameters
     std::istringstream command_stream(command);
-    std::string storm, op1, state1, op2, state2, src_file, dst_file, num_tasks;
+    std::string storm, op1, state1, arg1, op2, state2, arg2, src_file, dst_file, num_tasks;
 
-    if (command_stream >> storm >> op1 >> state1 >> op2 >> state2 >> src_file >> dst_file >> num_tasks) {
+    if (command_stream >> storm >> op1 >> state1 >> arg1 >> op2 >> state2 >> arg2 >> src_file >> dst_file >> num_tasks) {
         num_stages_ = NUM_STAGES;
         op_filenames_.resize(num_stages_);
         op_filenames_[0] = op1;
@@ -48,13 +48,16 @@ void StormMaster::process_command(const std::string& command) {
         op_states_.resize(num_stages_);
         op_states_[0] = state1 == "1";
         op_states_[1] = state2 == "1";
+        op_args_.resize(num_stages_);
+        op_args_[0] = arg1;
+        op_args_[1] = arg2;
         src_file_name_ = src_file;
         dst_file_name_ = dst_file;
         num_tasks_ = std::stoi(num_tasks);
 
         init_stream_processing();
     } else {
-        std::cerr << "Invalid command format. Expected: <op1> <op2> <src_file> <dst_file>" << std::endl;
+        std::cerr << "Invalid command format. Expected: <op1> <state1> <arg1> <op2> <state2> <arg2> <src_file> <dst_file> <num_tasks>" << std::endl;
     }
 
 }
@@ -189,7 +192,11 @@ void StormMaster::async_schedule_task(int stage, int task_index) {
 }
 
 void StormMaster::async_send_start_message(int stage, int task_index, std::shared_ptr<Connection> conn) {
-    StormMessage start_msg(START, op_states_[stage], dst_file_name_, op_filenames_[stage]);
+    // StormMessage start_msg(START, op_states_[stage], dst_file_name_, op_filenames_[stage]);
+    std::vector<std::pair<std::string, std::string>> start_kvs;
+    start_kvs.push_back({op_filenames_[stage], op_args_[stage] == "none" ? "" : op_args_[stage]});
+    start_kvs.push_back({dst_file_name_, ""});
+    StormMessage start_msg(START, op_states_[stage], start_kvs);
     std::string serialized_start = serialize_storm_msg(start_msg);
     boost::asio::async_write(conn->data_socket, boost::asio::buffer(serialized_start + "\n"),
         [this, conn, stage, task_index](boost::system::error_code ec, std::size_t) {

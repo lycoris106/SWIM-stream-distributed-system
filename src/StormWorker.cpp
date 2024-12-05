@@ -18,7 +18,7 @@ void StormWorker::accept_data(int stage) {
     data_acceptors_[stage].async_accept(*conn, 
         [this, stage, conn](boost::system::error_code ec) {
             if (!ec) {
-                std::cout << "Stage1 data connection from master: " 
+                std::cout << "Data connection from master: " 
                             << conn->remote_endpoint() << std::endl;
                 read_data(stage, conn);
             }
@@ -46,14 +46,20 @@ void StormWorker::read_data(int stage, std::shared_ptr<tcp::socket> conn) {
 void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
     switch (message.type) {
         case START:
+            if (message.key_values.size() < 2) {
+                std::cerr << "Invalid START message received" << std::endl;
+                break;
+            }
+
             std::cout << "Received Stage" << stage 
                         << " START command with operation: " 
-                        << message.get_first_value() << std::endl;
-            op_filenames_[stage] = message.get_first_value();
+                        << message.key_values[0].first << std::endl;
             op_states_[stage] = message.id;
+            op_filenames_[stage] = message.key_values[0].first;
+            op_args_[stage] = message.key_values[0].second;
             stage_log_filenames_[stage] = message.get_first_key() + "." + std::to_string(stage) + ".stormlog";
             if (stage == 1) {
-                output_filename_ = message.get_first_key();
+                output_filename_ = message.key_values[1].first;
                 if (std::filesystem::exists(output_filename_)) {
                     std::filesystem::remove(output_filename_);
                 }
@@ -66,7 +72,13 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
         case DATA:
             std::cout << "Received Stage" << stage << " DATA: key=" 
                         << message.get_first_key() << ", value=" << message.get_first_value() << std::endl;
-            async_read_storm_log_file(stage, conn, message);
+            if (op_states_[stage]) {
+                async_read_storm_log_file(stage, conn, message);
+            } else {
+                boost::asio::post(io_context_, [this, stage, conn, message]() {
+                    post_run_op(stage, conn, message);
+                });
+            }
             break;
         default: 
             std::cerr << "Unknown message type received: " << message.type << std::endl;
@@ -183,9 +195,15 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
         }
         local_log_file.close();
 
-        boost::asio::post(io_context_, [this, stage, message, conn, tuples]() {
-            async_append_to_storm_log_file(stage, message.id, conn, tuples);
-        });
+        if (op_states_[stage]) {
+            boost::asio::post(io_context_, [this, stage, message, conn, tuples]() {
+                async_append_to_storm_log_file(stage, message.id, conn, tuples);
+            });
+        } else {
+            boost::asio::post(io_context_, [this, stage, message, conn, tuples]() {
+                async_send_result_to_master(stage, message.id, conn, tuples);
+            });
+        }
     }).detach();
 }
 
@@ -229,6 +247,10 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
         write(input_pipe[1], input.c_str(), input.length());
         if (op_states_[stage]) {
             input = local_log_path + "\n";
+            write(input_pipe[1], input.c_str(), input.length());
+        }
+        if (op_args_[stage] != "") {
+            input = op_args_[stage] + "\n";
             write(input_pipe[1], input.c_str(), input.length());
         }
         close(input_pipe[1]);

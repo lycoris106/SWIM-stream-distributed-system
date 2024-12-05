@@ -6,7 +6,7 @@ LINKLIBS = -L/opt/homebrew/lib -L/opt/homebrew/opt/openssl/lib -lboost_system -l
 
 
 # all: obj DFSClient DFSServer
-all: obj ServiceManager op_split op_appendx op_counter DFSClientMain
+all: obj ServiceManager op_split op_appendx op_counter op_app1_1 op_app1_2 op_app2_1 op_app2_2 DFSClientMain
 
 ServiceManager: obj/ServiceManager.o obj/StormMaster.o obj/StormWorker.o obj/DFSClient.o obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/ClientSession_write.o obj/ClientSession_read.o obj/ClientSession_merge.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
@@ -25,6 +25,18 @@ op_appendx: src/op_appendx.cpp
 
 op_counter: src/op_counter.cpp
 	$(CXX) src/op_counter.cpp -o $@	
+
+op_app1_1: src/op_app1_1.cpp
+	$(CXX) src/op_app1_1.cpp -o $@
+
+op_app1_2: src/op_app1_2.cpp
+	$(CXX) src/op_app1_2.cpp -o $@
+
+op_app2_1: src/op_app2_1.cpp
+	$(CXX) src/op_app2_1.cpp -o $@
+
+op_app2_2: src/op_app2_2.cpp
+	$(CXX) src/op_app2_2.cpp -o $@
 
 server: obj/server.o
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
@@ -54,7 +66,7 @@ DFSServer: obj/DFSServer.o obj/SWIM_server.o obj/ClientSession_common.o obj/Clie
 	$(CXX) $(COMPILERFLAGS) $^ -o $@ $(LINKLIBS)
 
 clean:
-	$(RM) obj/*.o server client util_function generate_log unit_test SWIM_server SWIM_server_test DFSClient DFSServer StormMaster StormWorker ServiceManager op_split op_appendx op_counter DFSClientMain
+	$(RM) obj/*.o DFSClient DFSServer StormMaster StormWorker ServiceManager op_split op_appendx op_counter op_app1_1 op_app1_2 op_app2_1 op_app2_2 DFSClientMain
 
 obj/%.o: src/%.cpp
 	$(CXX) $(COMPILERFLAGS) -c -o $@ $<

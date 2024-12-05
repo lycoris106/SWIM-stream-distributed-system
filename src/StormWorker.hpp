@@ -22,6 +22,7 @@ private:
 
     std::map<int, std::string> op_filenames_;        // stage -> operation filename
     std::map<int, bool> op_states_;                  // stage -> state of operation
+    std::map<int, std::string> op_args_;             // stage -> arguments of operation
     std::map<int, std::string> stage_log_filenames_; // stage -> log filename
 
     std::string output_filename_;

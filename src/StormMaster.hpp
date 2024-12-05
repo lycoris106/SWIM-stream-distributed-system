@@ -45,6 +45,7 @@ private:
 
     std::vector<std::string> op_filenames_;
     std::vector<bool> op_states_;
+    std::vector<std::string> op_args_;
     std::string src_file_name_;
     std::string dst_file_name_;
     int num_stages_;
