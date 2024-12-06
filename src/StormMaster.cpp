@@ -122,6 +122,15 @@ void StormMaster::init_stream_processing() {
 
     num_lines_read_ = 0;
         
+    for (size_t i = 0; i < buffers_.size(); ++i) {
+        for (size_t j = 0; j < buffers_[i].size(); ++j) {
+            if (!buffers_[i][j].empty()) {
+                std::cerr << "Buffer is not empty" << std::endl;
+                return;
+            }
+        }
+    }
+
     buffers_.resize(num_stages_, std::vector<std::queue<StormMessage>>(num_tasks_));
     buffers_mutex_.resize(num_stages_);
     for (size_t i = 0; i < num_stages_; ++i) {
@@ -220,12 +229,14 @@ void StormMaster::async_send_start_message(int stage, int task_index, std::share
 
                             if (message.type == START_ACK) {
                                 conn->ack_received = true;
+                                {
+                                    std::lock_guard<std::mutex> lock(connections_mutex_);
+                                    connections_[stage][task_index] = conn;
+                                }
                                 std::cout << "START ACK received from server." << std::endl;
                                 
                                 std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
                                 if (preq_tasks_left_ > 0) {
-                                    std::lock_guard<std::mutex> lock(connections_mutex_);
-                                    connections_[stage][task_index] = conn;
                                     bool succ = true;
                                     for (int i = 0; i < num_stages_; ++i) {
                                         for (int j = 0; j < num_tasks_; ++j) {
@@ -314,7 +325,7 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
 }
 
 void StormMaster::async_process_buffer(int stage, int task_index) {
-    boost::asio::post(io_context_, [this, stage, task_index]() {
+    //boost::asio::post(io_context_, [this, stage, task_index]() {
         std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
         if (!buffers_[stage][task_index].empty()) {
             auto message = buffers_[stage][task_index].front();
@@ -337,11 +348,11 @@ void StormMaster::async_process_buffer(int stage, int task_index) {
                     }
                 });
         }
-    });
+    //});
 }
 
 void StormMaster::async_wait_result(int stage, int task_index) {
-    boost::asio::post(io_context_, [this, stage, task_index]() {
+    //boost::asio::post(io_context_, [this, stage, task_index]() {
         std::shared_ptr<Connection> conn;
         {
             std::lock_guard<std::mutex> lock(connections_mutex_);
@@ -363,17 +374,20 @@ void StormMaster::async_wait_result(int stage, int task_index) {
                             std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
                             if (buffers_[stage][task_index].empty()) {
                                 std::cerr << "Unexpected empty buffer" << std::endl;
+                                std::cerr << "Received RESULT from " << conn->server_endpoint << ": " << message.key_values[0].first << " -> " << message.key_values[0].second << std::endl;
+                                std::cerr << "Received tuple id: " << message.id << std::endl;
                             } else if (buffers_[stage][task_index].front().id != message.id) {
                                 std::cerr << "Unexpected tuple id received" << std::endl;
+                                std::cerr << "Received RESULT from " << conn->server_endpoint << ": " << message.key_values[0].first << " -> " << message.key_values[0].second << std::endl;
+                                std::cerr << "Received tuple id: " << message.id << std::endl;
                             } else {
                                 buffers_[stage][task_index].pop();
                             }
 
-                            if (stage < num_stages_ - 1) {
-                                for (const auto& kv : message.key_values) {
-                                    std::cout << "Received RESULT from " << conn->server_endpoint << ": " << kv.first << " -> " << kv.second << std::endl;
+                            for (const auto& kv : message.key_values) {
+                                // std::cout << "Received RESULT from " << conn->server_endpoint << ": " << kv.first << " -> " << kv.second << std::endl;
+                                if (stage < num_stages_ - 1)
                                     async_push_kv_to_buffer(stage+1, kv.first, kv.second);
-                                }
                             }
                         }
                         async_process_buffer(stage, task_index);
@@ -386,7 +400,7 @@ void StormMaster::async_wait_result(int stage, int task_index) {
                     async_schedule_task(stage, task_index);
                 }
             });
-    });
+    //});
 }
 
 // void StormMaster::read_input() {
