@@ -6,13 +6,13 @@
 int main() {
     std::string line;
     std::string filterPattern;
+    std::getline(std::cin, filterPattern);
 
     // Scheme: X,Y,OBJECTID,Sign_Type,...
     int OBJECTID_INDEX = 2;
     int SIGN_TYPE_INDEX = 3;
 
     while (std::getline(std::cin, line)) {
-        std::getline(std::cin, filterPattern);
         std::stringstream ss(line);
         std::string value;
         std::vector<std::string> columns;
