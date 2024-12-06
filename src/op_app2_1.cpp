@@ -17,7 +17,7 @@ std::vector<std::string> split(const std::string& str, char delim) {
 
 int main() {
     std::string target_sign_post;
-    
+    std::getline(std::cin, target_sign_post);
 
     // Define column indices
     const int SIGN_POST_COL = 6;  // Sign_Post is the 7th column (0-based index)
@@ -29,9 +29,7 @@ int main() {
     std::string line;
 
     // Process each line
-    if (std::getline(std::cin, line)) {
-        std::getline(std::cin, target_sign_post);
-
+    while (std::getline(std::cin, line)) {
         std::vector<std::string> fields = split(line, ',');
 
         // If Sign_Post matches target, increment category count

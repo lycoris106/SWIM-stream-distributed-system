@@ -2,6 +2,7 @@
 #include <fstream>
 #include <string>
 #include <sstream>
+#include <unordered_map>
 
 int main() {
     std::string line;
@@ -11,11 +12,11 @@ int main() {
     int latest_count = 0;
 
     // Read the first line to get the target key
-    if (std::getline(std::cin, line)) {
-        std::istringstream line_stream(line);
-        std::getline(line_stream, key, '|');
-        std::getline(line_stream, value);
-    }
+    // if (std::getline(std::cin, line)) {
+    //     std::istringstream line_stream(line);
+    //     std::getline(line_stream, key, '|');
+    //     std::getline(line_stream, value);
+    // }
 
     // Read the second line to get the state file path
     if (std::getline(std::cin, line)) {
@@ -24,6 +25,7 @@ int main() {
     }
 
     // Read the state file to get the latest count
+    std::unordered_map<std::string, int> key_counts;
     std::ifstream state_file(state_file_path);
     if (state_file.is_open()) {
         std::string file_line;
@@ -40,16 +42,24 @@ int main() {
                 std::getline(file_line_stream, file_key, '|');
                 std::getline(file_line_stream, file_value);
 
-                if (file_key == key) {
-                    latest_count = std::stoi(file_value); // Update the latest count
-                }
+                // if (file_key == key) {
+                //     latest_count = std::stoi(file_value); // Update the latest count
+                // }
+                key_counts[file_key] = std::stoi(file_value);
             }
         }
         
         state_file.close();
     }
 
-    std::cout << key << "|" << (latest_count + 1) << std::endl;
+    // std::cout << key << "|" << (latest_count + 1) << std::endl;
+    while (std::getline(std::cin, line)) {
+        std::istringstream line_stream(line);
+        std::getline(line_stream, key, '|');
+        std::getline(line_stream, value);
+        key_counts[key] += std::stoi(value);
+        std::cout << key << "|" << key_counts[key] << std::endl;
+    }
 
     return 0;
 }

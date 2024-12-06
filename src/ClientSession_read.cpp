@@ -58,7 +58,7 @@ void ClientSession::handleServerReadAck(const DFSMessage& msg, std::shared_ptr<b
         std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
         tcp::resolver resolver(socket_->get_executor());
         auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
-        read_file_paths_[route_socket] = hydfs_file_name_ + "_" + member.endpoint.address().to_string();
+        read_file_paths_[route_socket] = hydfs_file_name_ + "_" + member.endpoint.address().to_string() + "_read";
         boost::asio::async_connect(*route_socket, endpoints,
             [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
                 if (!ec) {

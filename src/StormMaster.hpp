@@ -5,7 +5,7 @@
 #include <string>
 #include <map>
 #include <vector>
-#include <queue>
+#include <deque>
 #include <memory>
 #include <thread>
 #include <mutex>
@@ -64,7 +64,7 @@ private:
     std::ifstream src_file_stream_;
     int num_lines_read_;
 
-    std::vector<std::vector<std::queue<StormMessage>>> buffers_;
+    std::vector<std::vector<std::deque<StormMessage>>> buffers_;
     std::vector<std::vector<std::shared_ptr<std::mutex>>> buffers_mutex_;
     std::vector<long long> stage_tuple_ids_;
     std::mutex stage_tuple_ids_mutex_;

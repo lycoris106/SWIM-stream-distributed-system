@@ -11,7 +11,7 @@ int main() {
     int OBJECTID_INDEX = 2;
     int SIGN_TYPE_INDEX = 3;
 
-    if (std::getline(std::cin, line)) {
+    while (std::getline(std::cin, line)) {
         std::getline(std::cin, filterPattern);
         std::stringstream ss(line);
         std::string value;

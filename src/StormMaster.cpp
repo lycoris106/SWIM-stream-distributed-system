@@ -131,7 +131,7 @@ void StormMaster::init_stream_processing() {
         }
     }
 
-    buffers_.resize(num_stages_, std::vector<std::queue<StormMessage>>(num_tasks_));
+    buffers_.resize(num_stages_, std::vector<std::deque<StormMessage>>(num_tasks_));
     buffers_mutex_.resize(num_stages_);
     for (size_t i = 0; i < num_stages_; ++i) {
         buffers_mutex_[i].resize(num_tasks_);
@@ -317,7 +317,7 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
             std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
             tuple_id = ++stage_tuple_ids_[stage];
         }
-        StormMessage data_msg(DATA, tuple_id, key, value);
+        // StormMessage data_msg(DATA, tuple_id, key, value);
         // std::cout << "Push DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
         
         size_t key_hash = std::hash<std::string>{}(key);
@@ -328,7 +328,22 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
             if (buffers_[stage][task_index].empty()) {
                 process_buffer = true;
             }
-            buffers_[stage][task_index].push(data_msg);
+            // buffers_[stage][task_index].push(data_msg);
+            // aggregate data except for the first key-value pair to the second key-value pair
+            std::vector<std::pair<std::string, std::string>> kvs;
+            long long new_tuple_id = tuple_id;
+            kvs.push_back({key, value});
+            while (buffers_[stage][task_index].size() > 1) {
+                auto msg = buffers_[stage][task_index].back();
+                buffers_[stage][task_index].pop_back();
+                for (const auto& kv : msg.key_values)
+                    kvs.push_back(kv);
+                new_tuple_id = msg.id;
+            }
+            std::reverse(kvs.begin(), kvs.end());
+
+            StormMessage data_msg(DATA, new_tuple_id, kvs);
+            buffers_[stage][task_index].push_back(data_msg);
             // std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
         }
         if (process_buffer) {
@@ -395,7 +410,8 @@ void StormMaster::async_wait_result(int stage, int task_index) {
                                 std::cerr << "Received RESULT from " << conn->server_endpoint << ": " << message.key_values[0].first << " -> " << message.key_values[0].second << std::endl;
                                 std::cerr << "Received tuple id: " << message.id << std::endl;
                             } else {
-                                buffers_[stage][task_index].pop();
+                                // buffers_[stage][task_index].pop();
+                                buffers_[stage][task_index].pop_front();
                             }
 
                             for (const auto& kv : message.key_values) {

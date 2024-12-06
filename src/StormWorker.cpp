@@ -244,16 +244,21 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
         close(output_pipe[1]);
 
         // Write input
-        std::string input = message.get_first_key() + "|" + message.get_first_value() + "\n";
+        //std::string input = message.get_first_key() + "|" + message.get_first_value() + "\n";
+        std::string input;
         std::string log_filename = stage_log_filenames_[stage];
         std::string local_log_path = log_filename + ".local";
-        write(input_pipe[1], input.c_str(), input.length());
+        // write(input_pipe[1], input.c_str(), input.length());
         if (op_states_[stage]) {
             input = local_log_path + "\n";
             write(input_pipe[1], input.c_str(), input.length());
         }
         if (op_args_[stage] != "") {
             input = op_args_[stage] + "\n";
+            write(input_pipe[1], input.c_str(), input.length());
+        }
+        for (const auto& kv : message.key_values) {
+            input = kv.first + "|" + kv.second + "\n";
             write(input_pipe[1], input.c_str(), input.length());
         }
         close(input_pipe[1]);
