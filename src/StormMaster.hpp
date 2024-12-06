@@ -76,6 +76,7 @@ private:
 
     void init_stream_processing();
     void async_create_storm_log(int stage);
+    void async_create_output_file();
     void async_read_source_file();
     void async_schedule_task(int stage, int task_index);
     void async_send_start_message(int stage, int index, std::shared_ptr<Connection> conn);

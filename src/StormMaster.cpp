@@ -115,7 +115,7 @@ void StormMaster::init_stream_processing() {
         }
     }
 
-    preq_tasks_left_ = num_stages_ + 2;   // create num_stages_ log files, read source file, schedule tasks
+    preq_tasks_left_ = num_stages_ + 3;   // create num_stages_ log files, create output file, read source file, schedule tasks
 
     connections_.clear();
     connections_.resize(num_stages_, std::vector<std::shared_ptr<Connection>>(num_tasks_, nullptr));
@@ -158,6 +158,19 @@ void StormMaster::async_create_storm_log(int stage) {
     dfs_client->async_create_file(STORM_START_FILE, storm_log_filename, [this, dfs_client](){
         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
         std::cout << "async_create_storm_log -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
+        if (preq_tasks_left_ == 0) {
+            boost::asio::post(io_context_, [this]() {
+                post_read_local_file_line();
+            });
+        }
+    });
+}
+
+void StormMaster::async_create_output_file() {
+    std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    dfs_client->async_create_file(STORM_START_FILE, dst_file_name_, [this, dfs_client](){
+        std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
+        std::cout << "async_create_output_file -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
         if (preq_tasks_left_ == 0) {
             boost::asio::post(io_context_, [this]() {
                 post_read_local_file_line();

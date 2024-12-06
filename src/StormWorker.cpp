@@ -58,20 +58,20 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             op_filenames_[stage] = message.key_values[0].first;
             op_args_[stage] = message.key_values[0].second;
             stage_log_filenames_[stage] = message.key_values[1].first + "." + std::to_string(stage) + ".stormlog";
-            if (stage == 1) {
-                output_filename_ = message.key_values[1].first;
-                if (std::filesystem::exists(output_filename_)) {
-                    std::filesystem::remove(output_filename_);
-                }
-                if (stage2_output_file_.is_open())
-                    stage2_output_file_.close();
-                stage2_output_file_.open(output_filename_, std::ios::app);
-            }
+            output_filename_ = message.key_values[1].first;
+            // if (stage == 1) {
+            //     if (std::filesystem::exists(output_filename_)) {
+            //         std::filesystem::remove(output_filename_);
+            //     }
+            //     if (stage2_output_file_.is_open())
+            //         stage2_output_file_.close();
+            //     stage2_output_file_.open(output_filename_, std::ios::app);
+            // }
             async_send_start_ack(stage, conn);
             break;
         case DATA:
-            std::cout << "Received Stage" << stage << " DATA: key=" 
-                        << message.get_first_key() << ", value=" << message.get_first_value() << std::endl;
+            // std::cout << "Received Stage" << stage << " DATA: key=" 
+            //             << message.get_first_key() << ", value=" << message.get_first_value() << std::endl;
             if (op_states_[stage]) {
                 async_read_storm_log_file(stage, conn, message);
             } else {
@@ -201,7 +201,10 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             });
         } else {
             boost::asio::post(io_context_, [this, stage, message, conn, tuples]() {
-                async_send_result_to_master(stage, message.id, conn, tuples);
+                if (stage == NUM_STAGES - 1)
+                    async_append_to_output(stage, message.id, conn, tuples);
+                else
+                    async_send_result_to_master(stage, message.id, conn, tuples);
             });
         }
     }).detach();
@@ -292,6 +295,20 @@ void StormWorker::async_append_to_storm_log_file(int stage, long long tupleId, s
     std::string local_log_path = log_filename + ".local";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_append_file(local_log_path, log_filename, [this, dfs_client, local_log_path, stage, tupleId, conn, tuples]() {
+        if (stage == NUM_STAGES - 1)
+            async_append_to_output(stage, tupleId, conn, tuples);
+        else {
+            std::remove(local_log_path.c_str());
+            async_send_result_to_master(stage, tupleId, conn, tuples);
+        }
+    });
+}
+
+void StormWorker::async_append_to_output(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
+    std::string log_filename = stage_log_filenames_[stage];
+    std::string local_log_path = log_filename + ".local";
+    std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
+    dfs_client->async_append_file(local_log_path, output_filename_, [this, dfs_client, local_log_path, stage, tupleId, conn, tuples]() {
         std::remove(local_log_path.c_str());
         async_send_result_to_master(stage, tupleId, conn, tuples);
     });
@@ -306,7 +323,7 @@ void StormWorker::async_send_result_to_master(int stage, long long tupleId, std:
             if (ec) {
                 std::cerr << "Error sending result: " << ec.message() << std::endl;
             } else {
-                std::cout << "Sent result " << tupleId << " to master" << std::endl;
+                // std::cout << "Sent result " << tupleId << " to master" << std::endl;
                 read_data(stage, conn);
             }
         });

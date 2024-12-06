@@ -37,5 +37,6 @@ private:
     void post_run_op(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message);
     void run_op(int stage, StormMessage message, std::vector<std::string>& tuples);
     void async_append_to_storm_log_file(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples);
+    void async_append_to_output(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples);
     void async_send_result_to_master(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples);
 };
