@@ -40,7 +40,7 @@ void StormMaster::process_command(const std::string& command) {
     std::istringstream command_stream(command);
     std::string storm, op1, state1, arg1, op2, state2, arg2, src_file, dst_file, num_tasks;
 
-    if (command_stream >> storm >> op1 >> state1 >> arg1 >> op2 >> state2 >> arg2 >> src_file >> dst_file >> num_tasks) {
+    if (command_stream >> storm >> op1 >> state1 >> op2 >> state2 >> src_file >> dst_file >> num_tasks) {
         num_stages_ = NUM_STAGES;
         op_filenames_.resize(num_stages_);
         op_filenames_[0] = op1;
@@ -49,11 +49,16 @@ void StormMaster::process_command(const std::string& command) {
         op_states_[0] = state1 == "1";
         op_states_[1] = state2 == "1";
         op_args_.resize(num_stages_);
-        op_args_[0] = arg1;
-        op_args_[1] = arg2;
+        op_args_[0] = "";
+        op_args_[1] = "";
         src_file_name_ = src_file;
         dst_file_name_ = dst_file;
         num_tasks_ = std::stoi(num_tasks);
+
+        while (command_stream >> arg1) {
+            op_args_[0] += arg1 + " ";
+        }
+        op_args_[0].pop_back();
 
         init_stream_processing();
     } else {
@@ -112,6 +117,7 @@ void StormMaster::init_stream_processing() {
 
     preq_tasks_left_ = num_stages_ + 2;   // create num_stages_ log files, read source file, schedule tasks
 
+    connections_.clear();
     connections_.resize(num_stages_, std::vector<std::shared_ptr<Connection>>(num_tasks_, nullptr));
 
     num_lines_read_ = 0;
@@ -167,34 +173,35 @@ void StormMaster::async_read_source_file() {
 }
 
 void StormMaster::async_schedule_task(int stage, int task_index) {
-    Member member;
-    if (!find_available_worker(stage, member))
-        return;
-    std::cout << "Selected worker: " << member.endpoint << std::endl;
+    boost::asio::post(io_context_, [this, stage, task_index]() {
+        Member member;
+        if (!find_available_worker(stage, member))
+            return;
+        std::cout << "Selected worker: " << member.endpoint << std::endl;
 
-    std::string worker = member.endpoint.address().to_string();
-    std::string data_port = std::to_string(WORKER_STAGE_PORT[stage]);
+        std::string worker = member.endpoint.address().to_string();
+        std::string data_port = std::to_string(WORKER_STAGE_PORT[stage]);
 
-    std::shared_ptr<Connection> conn = std::make_shared<Connection>(io_context_, worker + ':' + data_port);
-    tcp::resolver resolver(io_context_);
-    auto endpoints = resolver.resolve(worker, data_port);
-    boost::asio::async_connect(conn->data_socket, endpoints,
-        [this, conn, stage, task_index, worker](boost::system::error_code ec, const tcp::endpoint& endpoint) {
-            if (!ec) {
-                std::cout << "Connected to stage " << stage << " server at " << worker << std::endl;
-                            async_send_start_message(stage, task_index, conn);
-            } else {
-                std::cerr << "Error connecting to server " << worker << ": " << ec.message() << std::endl;
-                // reschedule task
-                async_schedule_task(stage, task_index);
-            }
-        });
+        std::shared_ptr<Connection> conn = std::make_shared<Connection>(io_context_, worker + ':' + data_port);
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(worker, data_port);
+        boost::asio::async_connect(conn->data_socket, endpoints,
+            [this, conn, stage, task_index, worker](boost::system::error_code ec, const tcp::endpoint& endpoint) {
+                if (!ec) {
+                    std::cout << "Connected to stage " << stage << " server at " << worker << std::endl;
+                    async_send_start_message(stage, task_index, conn);
+                } else {
+                    std::cerr << "Error connecting to server " << worker << ": " << ec.message() << std::endl;
+                    // reschedule task
+                    async_schedule_task(stage, task_index);
+                }
+            });
+    });
 }
 
 void StormMaster::async_send_start_message(int stage, int task_index, std::shared_ptr<Connection> conn) {
-    // StormMessage start_msg(START, op_states_[stage], dst_file_name_, op_filenames_[stage]);
     std::vector<std::pair<std::string, std::string>> start_kvs;
-    start_kvs.push_back({op_filenames_[stage], op_args_[stage] == "none" ? "" : op_args_[stage]});
+    start_kvs.push_back({op_filenames_[stage], op_args_[stage]});
     start_kvs.push_back({dst_file_name_, ""});
     StormMessage start_msg(START, op_states_[stage], start_kvs);
     std::string serialized_start = serialize_storm_msg(start_msg);
@@ -215,25 +222,32 @@ void StormMaster::async_send_start_message(int stage, int task_index, std::share
                                 conn->ack_received = true;
                                 std::cout << "START ACK received from server." << std::endl;
                                 
-                                std::lock_guard<std::mutex> lock(connections_mutex_);
-                                connections_[stage][task_index] = conn;
-                                bool succ = true;
-                                for (int i = 0; i < num_stages_; ++i) {
-                                    for (int j = 0; j < num_tasks_; ++j) {
-                                        if (connections_[i][j] == nullptr || !connections_[i][j]->ack_received) {
-                                            succ = false;
+                                std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
+                                if (preq_tasks_left_ > 0) {
+                                    std::lock_guard<std::mutex> lock(connections_mutex_);
+                                    connections_[stage][task_index] = conn;
+                                    bool succ = true;
+                                    for (int i = 0; i < num_stages_; ++i) {
+                                        for (int j = 0; j < num_tasks_; ++j) {
+                                            if (connections_[i][j] == nullptr || !connections_[i][j]->ack_received) {
+                                                succ = false;
+                                                break;
+                                            }
+                                        }
+                                        if (!succ)
                                             break;
+                                    }
+                                    if (succ) {
+                                        std::cout << "async_send_start_message -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
+                                        if (preq_tasks_left_ == 0) {
+                                            boost::asio::post(io_context_, [this]() {
+                                                post_read_local_file_line();
+                                            });
                                         }
                                     }
-                                }
-                                if (succ) {
-                                    std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
-                                    std::cout << "async_send_start_message -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
-                                    if (preq_tasks_left_ == 0) {
-                                        boost::asio::post(io_context_, [this]() {
-                                            post_read_local_file_line();
-                                        });
-                                    }
+                                } else {
+                                    std::cout << "Successfully reschedule worker for " << stage << " " << task_index << std::endl;
+                                    async_process_buffer(stage, task_index);
                                 }
                             } else {
                                 std::cerr << "Unexpected message type received instead of ACK" << std::endl;
@@ -272,99 +286,107 @@ void StormMaster::post_read_local_file_line() {
 }
 
 void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::string value) {
-    long long tuple_id;
-    {
-        std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
-        tuple_id = ++stage_tuple_ids_[stage];
-    }
-    StormMessage data_msg(DATA, tuple_id, key, value);
-    std::cout << "Push DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
-    
-    size_t key_hash = std::hash<std::string>{}(key);
-    int task_index = key_hash % num_tasks_;
-    bool process_buffer = false;
-    {
-        std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
-        if (buffers_[stage][task_index].empty()) {
-            process_buffer = true;
+    boost::asio::post(io_context_, [this, stage, key, value]() {
+        long long tuple_id;
+        {
+            std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
+            tuple_id = ++stage_tuple_ids_[stage];
         }
-        buffers_[stage][task_index].push(data_msg);
-        // std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
-    }
-    if (process_buffer) {
-        // std::cout << "Invoking async_process_buffer" << std::endl;
-        async_process_buffer(stage, task_index);
-    }
+        StormMessage data_msg(DATA, tuple_id, key, value);
+        // std::cout << "Push DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
+        
+        size_t key_hash = std::hash<std::string>{}(key);
+        int task_index = key_hash % num_tasks_;
+        bool process_buffer = false;
+        {
+            std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
+            if (buffers_[stage][task_index].empty()) {
+                process_buffer = true;
+            }
+            buffers_[stage][task_index].push(data_msg);
+            // std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
+        }
+        if (process_buffer) {
+            // std::cout << "Invoking async_process_buffer" << std::endl;
+            async_process_buffer(stage, task_index);
+        }
+    });
 }
 
 void StormMaster::async_process_buffer(int stage, int task_index) {
-    std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
-    if (!buffers_[stage][task_index].empty()) {
-        auto message = buffers_[stage][task_index].front();
-        
+    boost::asio::post(io_context_, [this, stage, task_index]() {
+        std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
+        if (!buffers_[stage][task_index].empty()) {
+            auto message = buffers_[stage][task_index].front();
+            
+            std::shared_ptr<Connection> conn;
+            {
+                std::lock_guard<std::mutex> lock(connections_mutex_);
+                conn = connections_[stage][task_index];
+            }
+            // std::cout << "Start processing buffer: " << message.get_first_key() << " -> " << message.get_first_value() << std::endl;
+            boost::asio::async_write(conn->data_socket, boost::asio::buffer(serialize_storm_msg(message) + "\n"),
+                [this, stage, task_index, conn, message](boost::system::error_code ec, std::size_t length) {
+                    if (!ec) {
+                        //std::cout << "Sent DATA: " << message.get_first_key() << " -> " << message.get_first_value() << " to server " << conn->server_endpoint << std::endl;
+                        async_wait_result(stage, task_index);
+                    } else {
+                        std::cerr << "Error sending DATA message to server " << conn->server_endpoint << ": " << ec.message() << std::endl;
+                        // reschedule task
+                        async_schedule_task(stage, task_index);
+                    }
+                });
+        }
+    });
+}
+
+void StormMaster::async_wait_result(int stage, int task_index) {
+    boost::asio::post(io_context_, [this, stage, task_index]() {
         std::shared_ptr<Connection> conn;
         {
             std::lock_guard<std::mutex> lock(connections_mutex_);
             conn = connections_[stage][task_index];
         }
-        // std::cout << "Start processing buffer: " << message.get_first_key() << " -> " << message.get_first_value() << std::endl;
-        boost::asio::async_write(conn->data_socket, boost::asio::buffer(serialize_storm_msg(message) + "\n"),
-            [this, stage, task_index, conn, message](boost::system::error_code ec, std::size_t length) {
+
+        auto buffer = std::make_shared<boost::asio::streambuf>();
+        // std::cout << "Waiting for RESULT from " << conn->server_endpoint << std::endl;
+        boost::asio::async_read_until(conn->data_socket, *buffer, '\n',
+            [this, stage, task_index, buffer, conn](boost::system::error_code ec, std::size_t length) {
                 if (!ec) {
-                    std::cout << "Sent DATA: " << message.get_first_key() << " -> " << message.get_first_value() << " to server " << conn->server_endpoint << std::endl;
-                    async_wait_result(stage, task_index);
-                } else {
-                    std::cerr << "Error sending DATA message to server " << conn->server_endpoint << ": " << ec.message() << std::endl;
-                }
-            });
-    } else {
-        // std::cout << "No more tuples to process" << std::endl;
-    }
-}
+                    std::istream is(buffer.get());
+                    std::string result_line;
+                    std::getline(is, result_line);
+                    auto message = deserialize_storm_msg(result_line);
 
-void StormMaster::async_wait_result(int stage, int task_index) {
-    std::shared_ptr<Connection> conn;
-    {
-        std::lock_guard<std::mutex> lock(connections_mutex_);
-        conn = connections_[stage][task_index];
-    }
+                    if (message.type == RESULT) {
+                        {
+                            std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
+                            if (buffers_[stage][task_index].empty()) {
+                                std::cerr << "Unexpected empty buffer" << std::endl;
+                            } else if (buffers_[stage][task_index].front().id != message.id) {
+                                std::cerr << "Unexpected tuple id received" << std::endl;
+                            } else {
+                                buffers_[stage][task_index].pop();
+                            }
 
-    auto buffer = std::make_shared<boost::asio::streambuf>();
-    // std::cout << "Waiting for RESULT from " << conn->server_endpoint << std::endl;
-    boost::asio::async_read_until(conn->data_socket, *buffer, '\n',
-        [this, stage, task_index, buffer, conn](boost::system::error_code ec, std::size_t length) {
-            if (!ec) {
-                std::istream is(buffer.get());
-                std::string result_line;
-                std::getline(is, result_line);
-                auto message = deserialize_storm_msg(result_line);
-
-                if (message.type == RESULT) {
-                    std::cout << "Received RESULT from " << conn->server_endpoint << std::endl;
-                    {
-                        std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
-                        if (buffers_[stage][task_index].empty()) {
-                            std::cerr << "Unexpected empty buffer" << std::endl;
-                        } else if (buffers_[stage][task_index].front().id != message.id) {
-                            std::cerr << "Unexpected tuple id received" << std::endl;
-                        } else {
-                            buffers_[stage][task_index].pop();
-                        }
-
-                        if (stage < num_stages_ - 1) {
-                            for (const auto& kv : message.key_values) {
-                                async_push_kv_to_buffer(stage+1, kv.first, kv.second);
+                            if (stage < num_stages_ - 1) {
+                                for (const auto& kv : message.key_values) {
+                                    std::cout << "Received RESULT from " << conn->server_endpoint << ": " << kv.first << " -> " << kv.second << std::endl;
+                                    async_push_kv_to_buffer(stage+1, kv.first, kv.second);
+                                }
                             }
                         }
+                        async_process_buffer(stage, task_index);
+                    } else {
+                        std::cerr << "Unexpected message type received instead of RESULT" << std::endl;
                     }
-                    async_process_buffer(stage, task_index);
                 } else {
-                    std::cerr << "Unexpected message type received instead of RESULT" << std::endl;
+                    std::cerr << "Error reading RESULT: " << ec.message() << std::endl;
+                    // reschedule task
+                    async_schedule_task(stage, task_index);
                 }
-            } else {
-                std::cerr << "Error reading RESULT: " << ec.message() << std::endl;
-            }
-        });
+            });
+    });
 }
 
 // void StormMaster::read_input() {

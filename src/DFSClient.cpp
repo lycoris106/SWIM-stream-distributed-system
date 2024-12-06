@@ -15,29 +15,31 @@ DFSClient::DFSClient(boost::asio::io_context& io_context, const std::string& ser
 void DFSClient::async_create_file(std::string localfilename, std::string HyDFSfilename, std::function<void()> on_finish_callback) {
     auto self = shared_from_this(); // For capturing in lambda
 
-    // Open the file asynchronously
-    create_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
-    if (!(*create_file_stream_)) {
-        std::cerr << "Failed to open file: " << localfilename << std::endl;
-        on_finish_callback();
-        return;
-    }
-
-    tcp::resolver resolver(io_context_);
-    auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
-    // Connect asynchronously
-    boost::asio::async_connect(socket_, endpoints, 
-        [this, self, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
-            if (ec) {
-                std::cerr << "Connect error: " << ec.message() << std::endl;
-                on_finish_callback();
-                return;
-            }
-
-            // Send create message asynchronously
-            async_send_create_message(HyDFSfilename, on_finish_callback);
+    boost::asio::post(io_context_, [this, self, localfilename, HyDFSfilename, on_finish_callback]() {
+        // Open the file asynchronously
+        create_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
+        if (!(*create_file_stream_)) {
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
+            on_finish_callback();
+            return;
         }
-    );
+
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        // Connect asynchronously
+        boost::asio::async_connect(socket_, endpoints, 
+            [this, self, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
+                if (ec) {
+                    std::cerr << "Connect error: " << ec.message() << std::endl;
+                    on_finish_callback();
+                    return;
+                }
+
+                // Send create message asynchronously
+                async_send_create_message(HyDFSfilename, on_finish_callback);
+            }
+        );
+    });
 }
 
 void DFSClient::async_send_create_message(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
@@ -85,7 +87,7 @@ void DFSClient::async_wait_for_create_ack(std::string HyDFSfilename, std::functi
 
 void DFSClient::async_send_chunk_message(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
     auto self = shared_from_this(); // For capturing in lambda
-
+    
     std::size_t chunk_size = CHUNK_SIZE;
     auto buffer = read_file_chunk(*create_file_stream_, chunk_size);
     if (buffer.empty()) {
@@ -180,29 +182,31 @@ void DFSClient::async_wait_for_write_ack(std::function<void()> on_finish_callbac
 void DFSClient::async_append_file(std::string localfilename, std::string HyDFSfilename, std::function<void()> on_finish_callback) {
     auto self = shared_from_this(); // For capturing in lambda
 
-    // Open the file asynchronously
-    create_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
-    if (!(*create_file_stream_)) {
-        std::cerr << "Failed to open file: " << localfilename << std::endl;
-        on_finish_callback();
-        return;
-    }
-
-    tcp::resolver resolver(io_context_);
-    auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
-    // Connect asynchronously
-    boost::asio::async_connect(socket_, endpoints, 
-        [this, self, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
-            if (ec) {
-                std::cerr << "Connect error: " << ec.message() << std::endl;
-                on_finish_callback();
-                return;
-            }
-
-            // Send append message asynchronously
-            async_send_append_message(HyDFSfilename, on_finish_callback);
+    boost::asio::post(io_context_, [this, self, localfilename, HyDFSfilename, on_finish_callback]() {
+        // Open the file asynchronously
+        create_file_stream_ = std::make_shared<std::ifstream>(localfilename, std::ios::binary);
+        if (!(*create_file_stream_)) {
+            std::cerr << "Failed to open file: " << localfilename << std::endl;
+            on_finish_callback();
+            return;
         }
-    );
+
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        // Connect asynchronously
+        boost::asio::async_connect(socket_, endpoints, 
+            [this, self, HyDFSfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
+                if (ec) {
+                    std::cerr << "Connect error: " << ec.message() << std::endl;
+                    on_finish_callback();
+                    return;
+                }
+
+                // Send append message asynchronously
+                async_send_append_message(HyDFSfilename, on_finish_callback);
+            }
+        );
+    });
 }
 
 void DFSClient::async_send_append_message(std::string HyDFSfilename, std::function<void()> on_finish_callback) {
@@ -251,20 +255,22 @@ void DFSClient::async_wait_for_append_ack(std::string HyDFSfilename, std::functi
 void DFSClient::async_read_file(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback) {
     auto self = shared_from_this(); // For capturing in lambda
 
-    tcp::resolver resolver(io_context_);
-    auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
-    // Connect asynchronously
-    boost::asio::async_connect(socket_, endpoints, 
-        [this, self, HyDFSfilename, localfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
-            if (ec) {
-                std::cerr << "Connect error: " << ec.message() << std::endl;
-                on_finish_callback();
-                return;
-            }
+    boost::asio::post(io_context_, [this, self, HyDFSfilename, localfilename, on_finish_callback]() {
+        tcp::resolver resolver(io_context_);
+        auto endpoints = resolver.resolve(server_ip_, std::to_string(server_port_));
+        // Connect asynchronously
+        boost::asio::async_connect(socket_, endpoints, 
+            [this, self, HyDFSfilename, localfilename, on_finish_callback](const boost::system::error_code& ec, const tcp::endpoint& endpoint) {
+                if (ec) {
+                    std::cerr << "Connect error: " << ec.message() << std::endl;
+                    on_finish_callback();
+                    return;
+                }
 
-            async_send_read_message(HyDFSfilename, localfilename, on_finish_callback);
-        }
-    );
+                async_send_read_message(HyDFSfilename, localfilename, on_finish_callback);
+            }
+        );
+    });
 }
 
 void DFSClient::async_send_read_message(std::string HyDFSfilename, std::string localfilename, std::function<void()> on_finish_callback) {
@@ -329,7 +335,7 @@ void DFSClient::async_read_chunk_message(std::function<void()> on_finish_callbac
 
             DFSMessage message = deserialize_message(data);
             if (message.type == CLIENT_READ_CHUNK) {
-                std::cout << "Chunk read acknowledged by server." << std::endl;
+                //std::cout << "Chunk read acknowledged by server." << std::endl;
                 read_file_stream_->write(message.content.c_str(), message.content.size());
                 async_send_read_chunk_ack(on_finish_callback);
             } else if (message.type == CLIENT_READ_END) {

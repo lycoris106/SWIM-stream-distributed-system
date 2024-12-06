@@ -128,8 +128,8 @@ void StormWorker::post_check_duplicates(int stage, std::shared_ptr<tcp::socket> 
                 int id, numTuples;
                 std::stringstream ss(line);
                 ss >> id >> numTuples;
-                std::cout << "Read tupleId: " << id << ", numTuples: " << numTuples << std::endl;
-                std::cout << "Expected tupleId: " << message.id << std::endl;
+                // std::cout << "Read tupleId: " << id << ", numTuples: " << numTuples << std::endl;
+                // std::cout << "Expected tupleId: " << message.id << std::endl;
                 if (id == message.id) {
                     for (int i = 0; i < numTuples; i++) {
                         getline(local_log_file, line);
@@ -273,8 +273,8 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
             }
         }
         
-        for (const auto& tuple : tuples)
-            std::cout << "Result: " << tuple << std::endl;
+        // for (const auto& tuple : tuples)
+        //     std::cout << "Result: " << tuple << std::endl;
         if (op_states_[stage])
             std::remove(local_log_path.c_str());
 
