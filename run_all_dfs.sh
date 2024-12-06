@@ -29,7 +29,7 @@ mkfifo "$FIFO"
 # Cleanup function
 cleanup() {
     rm -f "$FIFO"
-    tmux kill-session -t my_session 2>/dev/null
+    tmux kill-session -t dfs_session 2>/dev/null
 }
 trap cleanup EXIT
 
@@ -44,9 +44,8 @@ program="~/g53/ServiceManager"  # Replace with the program to execute remotely
 args="DFSServer"
 
 # Kill existing session if it exists
-tmux kill-session -t my_session 2>/dev/null
-# Start a new tmux session
-tmux new-session -d -s my_session
+tmux kill-session -t dfs_session 2>/dev/null
+tmux new-session -d -s dfs_session
 
 # Initialize pane counter
 pane=0
@@ -55,20 +54,20 @@ pane=0
 for machine in $machines; do
     if [ $pane -eq 0 ]; then
         # First pane already exists
-        tmux send-keys -t my_session:0.$pane "ssh -t $machine 'stdbuf -o0 $program $args'" C-m
+        tmux send-keys -t dfs_session:0.$pane "ssh -t $machine 'stdbuf -o0 $program $args'" C-m
     else
         # Split horizontally (-h flag) and create new pane
-        tmux split-window -h -t my_session
-        tmux send-keys -t my_session:0.$pane "ssh -t $machine 'stdbuf -o0 $program $args'" C-m
+        tmux split-window -h -t dfs_session
+        tmux send-keys -t dfs_session:0.$pane "ssh -t $machine 'stdbuf -o0 $program $args'" C-m
     fi
     
     pane=$((pane + 1))
 done
 
 # Adjust the layout
-tmux select-layout -t my_session even-horizontal
+tmux select-layout -t dfs_session even-horizontal
 # Turn off synchronize-panes as we don't need it anymore
-tmux set-window-option -t my_session synchronize-panes off
+tmux set-window-option -t dfs_session synchronize-panes off
 
 # Function to send joins and then list_mem
 send_commands() {
@@ -78,7 +77,7 @@ send_commands() {
     for ((i=1; i<total_panes; i++)); do
         sleep 2
         echo "Sending join to worker $i"
-        tmux send-keys -t my_session:0.$i "join" C-m
+        tmux send-keys -t dfs_session:0.$i "join" C-m
     done
     
     # Wait 3 seconds after all joins
@@ -86,7 +85,7 @@ send_commands() {
     
     # Add cmd to be auto sent here, example of list_mem to master node below
     echo "Sending list_mem to master"
-    tmux send-keys -t my_session:0.0 "list_mem" C-m
+    tmux send-keys -t dfs_session:0.0 "list_mem" C-m
 }
 
 # Function to handle commands from FIFO
@@ -95,11 +94,11 @@ handle_commands() {
         case "$cmd" in
             "quit")
                 echo "Sending Ctrl-C to all panes..."
-                tmux set-window-option -t my_session synchronize-panes on
-                tmux send-keys -t my_session:0 C-c
+                tmux set-window-option -t dfs_session synchronize-panes on
+                tmux send-keys -t dfs_session:0 C-c
                 sleep 1
-                tmux send-keys -t my_session:0 "exit" C-m
-                tmux kill-session -t my_session
+                tmux send-keys -t dfs_session:0 "exit" C-m
+                tmux kill-session -t dfs_session
                 exit 0
                 ;;
             *)
@@ -124,7 +123,7 @@ echo "Enter commands here:"
 # Open tmux in a new terminal window
 osascript -e '
     tell application "Terminal"
-        do script "tmux attach-session -t my_session"
+        do script "tmux attach-session -t dfs_session"
     end tell
 ' &
 

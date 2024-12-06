@@ -29,7 +29,7 @@ mkfifo "$FIFO"
 # Cleanup function
 cleanup() {
     rm -f "$FIFO"
-    tmux kill-session -t my_session 2>/dev/null
+    tmux kill-session -t storm_session 2>/dev/null
 }
 trap cleanup EXIT
 
@@ -45,10 +45,8 @@ master_program="~/g53/ServiceManager StormMaster"
 worker_program="~/g53/ServiceManager StormWorker"
 
 # Kill existing tmux session
-tmux kill-session -t my_session 2>/dev/null
-
-# Start new tmux session in detached mode
-tmux new-session -d -s my_session
+tmux kill-session -t storm_session 2>/dev/null
+tmux new-session -d -s storm_session
 
 # Initialize pane counter
 pane=0
@@ -56,17 +54,17 @@ pane=0
 # Create panes and send commands
 for machine in $machines; do
     if [ $pane -eq 0 ]; then
-        tmux send-keys -t my_session:0.$pane "ssh -t $machine 'stdbuf -o0 $master_program'" C-m
+        tmux send-keys -t storm_session:0.$pane "ssh -t $machine 'stdbuf -o0 $master_program'" C-m
     else
-        tmux split-window -h -t my_session
-        tmux send-keys -t my_session:0.$pane "ssh -t $machine 'stdbuf -o0 $worker_program'" C-m
+        tmux split-window -h -t storm_session
+        tmux send-keys -t storm_session:0.$pane "ssh -t $machine 'stdbuf -o0 $worker_program'" C-m
     fi
     pane=$((pane + 1))
 done
 
 # Adjust layout
-tmux select-layout -t my_session even-horizontal
-tmux set-window-option -t my_session synchronize-panes off
+tmux select-layout -t storm_session even-horizontal
+tmux set-window-option -t storm_session synchronize-panes off
 
 # Function to send joins and then list_mem
 send_commands() {
@@ -76,7 +74,7 @@ send_commands() {
     for ((i=1; i<total_panes; i++)); do
         sleep 2
         echo "Sending join to worker $i"
-        tmux send-keys -t my_session:0.$i "join" C-m
+        tmux send-keys -t storm_session:0.$i "join" C-m
     done
     
     # Wait 3 seconds after all joins
@@ -84,7 +82,7 @@ send_commands() {
     
     # Add cmd to be auto sent here, example of list_mem to master node below
     echo "Sending list_mem to master"
-    tmux send-keys -t my_session:0.0 "list_mem" C-m
+    tmux send-keys -t storm_session:0.0 "list_mem" C-m
 }
 
 # Function to handle commands from FIFO
@@ -93,11 +91,11 @@ handle_commands() {
         case "$cmd" in
             "quit")
                 echo "Sending Ctrl-C to all panes..."
-                tmux set-window-option -t my_session synchronize-panes on
-                tmux send-keys -t my_session:0 C-c
+                tmux set-window-option -t storm_session synchronize-panes on
+                tmux send-keys -t storm_session:0 C-c
                 sleep 1
-                tmux send-keys -t my_session:0 "exit" C-m
-                tmux kill-session -t my_session
+                tmux send-keys -t storm_session:0 "exit" C-m
+                tmux kill-session -t storm_session
                 exit 0
                 ;;
             *)
@@ -122,7 +120,7 @@ echo "Enter commands here:"
 # Open tmux in a new terminal window
 osascript -e '
     tell application "Terminal"
-        do script "tmux attach-session -t my_session"
+        do script "tmux attach-session -t storm_session"
     end tell
 ' &
 
