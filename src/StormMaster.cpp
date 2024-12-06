@@ -143,6 +143,7 @@ void StormMaster::init_stream_processing() {
 
     for (int i = 0; i < num_stages_; ++i)
         async_create_storm_log(i);
+    async_create_output_file();
     async_read_source_file();
 
     for (int i = 0; i < num_stages_; ++i) {
