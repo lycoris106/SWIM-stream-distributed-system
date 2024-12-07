@@ -16,6 +16,7 @@
 #include "DFSClient.hpp"
 
 #define STORM_START_FILE "storm_start"
+#define BATCH_SIZE 100
 
 using boost::asio::ip::tcp;
 
@@ -82,7 +83,7 @@ private:
     void async_send_start_message(int stage, int index, std::shared_ptr<Connection> conn);
     void post_read_local_file_line();
     void async_push_kv_to_buffer(int stage, std::string key, std::string value);
-    void async_process_buffer(int stage, int task_index);
+    void async_process_buffer(int stage, int task_index, bool compact);
     void async_wait_result(int stage, int task_index);
 };
 

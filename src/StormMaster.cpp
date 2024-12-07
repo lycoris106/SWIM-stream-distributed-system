@@ -272,7 +272,7 @@ void StormMaster::async_send_start_message(int stage, int task_index, std::share
                                     }
                                 } else {
                                     std::cout << "Successfully reschedule worker for " << stage << " " << task_index << std::endl;
-                                    async_process_buffer(stage, task_index);
+                                    async_process_buffer(stage, task_index, false);
                                 }
                             } else {
                                 std::cerr << "Unexpected message type received instead of ACK" << std::endl;
@@ -312,11 +312,11 @@ void StormMaster::post_read_local_file_line() {
 
 void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::string value) {
     boost::asio::post(io_context_, [this, stage, key, value]() {
-        long long tuple_id;
-        {
-            std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
-            tuple_id = ++stage_tuple_ids_[stage];
-        }
+        // long long tuple_id;
+        // {
+        //     std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
+        //     tuple_id = ++stage_tuple_ids_[stage];
+        // }
         // StormMessage data_msg(DATA, tuple_id, key, value);
         // std::cout << "Push DATA: " << data_msg.get_first_key() << " -> " << data_msg.get_first_value() << std::endl;
         
@@ -329,34 +329,36 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
                 process_buffer = true;
             }
             // buffers_[stage][task_index].push(data_msg);
-            // aggregate data except for the first key-value pair to the second key-value pair
-            std::vector<std::pair<std::string, std::string>> kvs;
-            long long new_tuple_id = tuple_id;
-            kvs.push_back({key, value});
-            while (buffers_[stage][task_index].size() > 1) {
-                auto msg = buffers_[stage][task_index].back();
-                buffers_[stage][task_index].pop_back();
-                for (const auto& kv : msg.key_values)
-                    kvs.push_back(kv);
-                new_tuple_id = msg.id;
-            }
-            std::reverse(kvs.begin(), kvs.end());
-
-            StormMessage data_msg(DATA, new_tuple_id, kvs);
+            StormMessage data_msg(DATA, key, value);
             buffers_[stage][task_index].push_back(data_msg);
-            // std::cout << "Stage " << stage << " Task " << task_index << " buffer size: " << buffers_[stage][task_index].size() << std::endl;
         }
         if (process_buffer) {
             // std::cout << "Invoking async_process_buffer" << std::endl;
-            async_process_buffer(stage, task_index);
+            async_process_buffer(stage, task_index, false);
         }
     });
 }
 
-void StormMaster::async_process_buffer(int stage, int task_index) {
+void StormMaster::async_process_buffer(int stage, int task_index, bool compact) {
     //boost::asio::post(io_context_, [this, stage, task_index]() {
         std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
         if (!buffers_[stage][task_index].empty()) {
+            long long tuple_id;
+            {
+                std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
+                tuple_id = ++stage_tuple_ids_[stage];
+            }
+            std::vector<std::pair<std::string, std::string>> kvs;
+            int batch = 0;
+            while (!buffers_[stage][task_index].empty() && batch < BATCH_SIZE) {
+                auto msg = buffers_[stage][task_index].front();
+                buffers_[stage][task_index].pop_front();
+                for (const auto& kv : msg.key_values)
+                    kvs.push_back(kv);
+                batch++;
+            }
+            buffers_[stage][task_index].push_front(StormMessage(DATA, tuple_id, kvs));
+
             auto message = buffers_[stage][task_index].front();
             
             std::shared_ptr<Connection> conn;
@@ -420,7 +422,7 @@ void StormMaster::async_wait_result(int stage, int task_index) {
                                     async_push_kv_to_buffer(stage+1, kv.first, kv.second);
                             }
                         }
-                        async_process_buffer(stage, task_index);
+                        async_process_buffer(stage, task_index, true);
                     } else {
                         std::cerr << "Unexpected message type received instead of RESULT" << std::endl;
                     }

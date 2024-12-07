@@ -45,7 +45,11 @@ int main() {
                 // if (file_key == key) {
                 //     latest_count = std::stoi(file_value); // Update the latest count
                 // }
-                key_counts[file_key] = std::stoi(file_value);
+                try {
+                    key_counts[file_key] = std::stoi(file_value);
+                } catch (std::invalid_argument& e) {
+                    throw std::runtime_error("Invalid value in state file");
+                }
             }
         }
         
@@ -57,7 +61,11 @@ int main() {
         std::istringstream line_stream(line);
         std::getline(line_stream, key, '|');
         std::getline(line_stream, value);
-        key_counts[key] += std::stoi(value);
+        try {
+            key_counts[key] += std::stoi(value);
+        } catch (std::invalid_argument& e) {
+            throw std::runtime_error("Invalid value in input stream");
+        }
         std::cout << key << "|" << key_counts[key] << std::endl;
     }
 
