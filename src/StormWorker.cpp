@@ -70,7 +70,7 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             //     stage2_output_file_.open(output_filename_, std::ios::app);
             // }
             // add first line for stage_log_filenames_
-            std::ofstream state_local_file(stage_log_filenames_[stage]);
+            std::ofstream state_local_file(state_local_filenames_[stage]);
             state_local_file << "Storm Log" << std::endl;
             state_local_file.close();
 
