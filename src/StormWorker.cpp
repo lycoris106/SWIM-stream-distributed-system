@@ -58,6 +58,7 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             op_filenames_[stage] = message.key_values[0].first;
             op_args_[stage] = message.key_values[0].second;
             stage_log_filenames_[stage] = message.key_values[1].first + "." + std::to_string(stage) + ".stormlog";
+            state_local_filenames_[stage] = message.key_values[1].first + "." + std::to_string(stage) + ".statelocal";
             output_filename_ = message.key_values[1].first;
             // if (stage == 1) {
             //     if (std::filesystem::exists(output_filename_)) {
@@ -72,7 +73,8 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
         case DATA:
             // std::cout << "Received Stage" << stage << " DATA: key=" 
             //             << message.get_first_key() << ", value=" << message.get_first_value() << std::endl;
-            if (op_states_[stage]) {
+            std::cout << "Received Stage" << stage << " DATA" << std::endl;
+            if (op_states_[stage] == STATELESS_CHECKPOINT || op_states_[stage] == STATEFUL_CHECKPOINT) {
                 std::cout << "Read storm log file for stage " << stage << std::endl;
                 async_read_storm_log_file(stage, conn, message);
             } else {
@@ -106,7 +108,7 @@ void StormWorker::async_send_start_ack(int stage, std::shared_ptr<tcp::socket> c
 
 void StormWorker::async_read_storm_log_file(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
     std::string log_filename = stage_log_filenames_[stage];
-    std::string local_log_path = log_filename + ".local";
+    std::string local_log_path = log_filename + ".loglocal";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_read_file(log_filename, local_log_path, [this, dfs_client, local_log_path, stage, conn, message]() {
         boost::asio::post(io_context_, [this, dfs_client, local_log_path, stage, conn, message]() {
@@ -118,7 +120,7 @@ void StormWorker::async_read_storm_log_file(int stage, std::shared_ptr<tcp::sock
 void StormWorker::post_check_duplicates(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
     std::thread([this, stage, conn, message]() {
         std::string log_filename = stage_log_filenames_[stage];
-        std::string local_log_path = log_filename + ".local";
+        std::string local_log_path = log_filename + ".loglocal";
         std::ifstream local_log_file(local_log_path);
         bool find = false;
         std::vector<std::string> results;
@@ -147,7 +149,7 @@ void StormWorker::post_check_duplicates(int stage, std::shared_ptr<tcp::socket> 
             local_log_file.close();
         }
         // if (find || op_states_[stage])
-        if (find || !op_states_[stage])
+        if (find || op_states_[stage] != STATEFUL_CHECKPOINT)
             std::remove(local_log_path.c_str());
 
         std::vector<std::pair<std::string, std::string>> tuples;
@@ -188,19 +190,26 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             }
         }
 
-        if (op_states_[stage]) {
+        if (op_states_[stage] == STATELESS_CHECKPOINT || op_states_[stage] == STATEFUL_CHECKPOINT) {
             std::string log_filename = stage_log_filenames_[stage];
-            std::string local_log_path = log_filename + ".local";
-            std::remove(local_log_path.c_str());
+            std::string local_log_path = log_filename + ".loglocal";
             std::ofstream local_log_file(local_log_path, std::ios::app);
             local_log_file << message.id << " " << tuples.size() << "\n";
             for (const auto& tuple : tuples) {
                 local_log_file << tuple.first << "|" << tuple.second << "\n";
             }
             local_log_file.close();
+        } else if (op_states_[stage] == STATEFUL_NO_CHECKPOINT) {
+            std::string state_filename = state_local_filenames_[stage];
+            std::ofstream state_local_file(state_filename, std::ios::app);
+            state_local_file << message.id << " " << tuples.size() << "\n";
+            for (const auto& tuple : tuples) {
+                state_local_file << tuple.first << "|" << tuple.second << "\n";
+            }
+            state_local_file.close();
         }
         if (stage == NUM_STAGES - 1) {
-            std::string local_output_path = output_filename_ + "_output.local";
+            std::string local_output_path = output_filename_ + "_outputlocal";
             std::ofstream local_output_file(local_output_path, std::ios::app);
             for (const auto& tuple : tuples) {
                 local_output_file << tuple.first << "|" << tuple.second << "\n";
@@ -208,7 +217,7 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             local_output_file.close();
         }
 
-        if (op_states_[stage]) {
+        if (op_states_[stage] == STATELESS_CHECKPOINT || op_states_[stage] == STATEFUL_CHECKPOINT) {
             boost::asio::post(io_context_, [this, stage, message, conn, tuples]() {
                 async_append_to_storm_log_file(stage, message.id, conn, tuples);
             });
@@ -259,11 +268,12 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
         // Write input
         //std::string input = message.get_first_key() + "|" + message.get_first_value() + "\n";
         std::string input;
-        std::string log_filename = stage_log_filenames_[stage];
-        std::string local_log_path = log_filename + ".local";
         // write(input_pipe[1], input.c_str(), input.length());
-        if (op_states_[stage]) {
-            input = local_log_path + "\n";
+        if (op_states_[stage] == STATEFUL_CHECKPOINT) {
+            input = stage_log_filenames_[stage] + ".loglocal" + "\n";
+            write(input_pipe[1], input.c_str(), input.length());
+        } else if (op_states_[stage] == STATEFUL_NO_CHECKPOINT) {
+            input = state_local_filenames_[stage] + "\n";
             write(input_pipe[1], input.c_str(), input.length());
         }
         if (op_args_[stage] != "") {
@@ -272,7 +282,7 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
         }
         for (const auto& kv : message.key_values) {
             input = kv.first + "|" + kv.second + "\n";
-            std::cout << "Stage" << stage << " Input: " << input;
+            // std::cout << "Stage" << stage << " Input: " << input;
             write(input_pipe[1], input.c_str(), input.length());
         }
         close(input_pipe[1]);
@@ -295,10 +305,12 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
             }
         }
         
-        for (const auto& tuple : tuples)
-            std::cout << "Stage" << stage << " Output: " << tuple << std::endl;
-        // if (op_states_[stage])
-        //     std::remove(local_log_path.c_str());
+        // for (const auto& tuple : tuples)
+        //     std::cout << "Stage" << stage << " Output: " << tuple << std::endl;
+        if (op_states_[stage] == STATEFUL_CHECKPOINT) {
+            std::string local_log_path = stage_log_filenames_[stage] + ".loglocal";
+            std::remove(local_log_path.c_str());
+        }
 
         free(line);
         fclose(fp);
@@ -311,7 +323,7 @@ void StormWorker::run_op(int stage, StormMessage message, std::vector<std::strin
 
 void StormWorker::async_append_to_storm_log_file(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
     std::string log_filename = stage_log_filenames_[stage];
-    std::string local_log_path = log_filename + ".local";
+    std::string local_log_path = log_filename + ".loglocal";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_append_file(local_log_path, log_filename, [this, dfs_client, local_log_path, stage, tupleId, conn, tuples]() {
         std::remove(local_log_path.c_str());
@@ -324,7 +336,7 @@ void StormWorker::async_append_to_storm_log_file(int stage, long long tupleId, s
 }
 
 void StormWorker::async_append_to_output(int stage, long long tupleId, std::shared_ptr<tcp::socket> conn, std::vector<std::pair<std::string, std::string>> tuples) {
-    std::string local_output_path = output_filename_ + "_output.local";
+    std::string local_output_path = output_filename_ + ".outputlocal";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
     dfs_client->async_append_file(local_output_path, output_filename_, [this, dfs_client, local_output_path, stage, tupleId, conn, tuples]() {
         std::remove(local_output_path.c_str());

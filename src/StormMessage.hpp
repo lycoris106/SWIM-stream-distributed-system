@@ -14,6 +14,10 @@
 #include <boost/serialization/utility.hpp>
 
 #define STORM_PORT 5550
+#define STATELESS_NO_CHECKPOINT 0
+#define STATEFUL_NO_CHECKPOINT 1
+#define STATELESS_CHECKPOINT 2
+#define STATEFUL_CHECKPOINT 3
 
 const int NUM_STAGES = 2;
 const int WORKER_STAGE_PORT[NUM_STAGES] = {5551, 5552};

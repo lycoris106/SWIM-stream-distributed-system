@@ -20,10 +20,11 @@ private:
     boost::asio::io_context& io_context_;
     std::vector<tcp::acceptor> data_acceptors_;
 
-    std::map<int, std::string> op_filenames_;        // stage -> operation filename
-    std::map<int, bool> op_states_;                  // stage -> state of operation
-    std::map<int, std::string> op_args_;             // stage -> arguments of operation
-    std::map<int, std::string> stage_log_filenames_; // stage -> log filename
+    std::map<int, std::string> op_filenames_;           // stage -> operation filename
+    std::map<int, int> op_states_;                      // stage -> state of operation
+    std::map<int, std::string> op_args_;                // stage -> arguments of operation
+    std::map<int, std::string> stage_log_filenames_;    // stage -> log filename
+    std::map<int, std::string> state_local_filenames_;  // stage -> state local filename
 
     std::string output_filename_;
     std::ofstream stage2_output_file_;

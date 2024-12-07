@@ -46,8 +46,8 @@ void StormMaster::process_command(const std::string& command) {
         op_filenames_[0] = op1;
         op_filenames_[1] = op2;
         op_states_.resize(num_stages_);
-        op_states_[0] = state1 == "1";
-        op_states_[1] = state2 == "1";
+        op_states_[0] = std::stoi(state1);
+        op_states_[1] = std::stoi(state2);
         op_args_.resize(num_stages_);
         op_args_[0] = "";
         op_args_[1] = "";
@@ -62,7 +62,7 @@ void StormMaster::process_command(const std::string& command) {
 
         init_stream_processing();
     } else {
-        std::cerr << "Invalid command format. Expected: <op1> <state1> <arg1> <op2> <state2> <arg2> <src_file> <dst_file> <num_tasks>" << std::endl;
+        std::cerr << "Invalid command format. Expected: <op1> <state1> <op2> <state2> <src_file> <dst_file> <num_tasks> <arg1>" << std::endl;
     }
 
 }
