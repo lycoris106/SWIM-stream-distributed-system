@@ -18,7 +18,6 @@ int main() {
         std::vector<std::string> columns;
         
         std::istringstream line_stream(line);
-        std::string key, value;
         std::getline(line_stream, key, '|');
         std::getline(line_stream, value);
 
