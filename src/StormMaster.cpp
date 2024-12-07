@@ -156,7 +156,7 @@ void StormMaster::init_stream_processing() {
 void StormMaster::async_create_storm_log(int stage) {
     std::string storm_log_filename = dst_file_name_ + "." + std::to_string(stage) + ".stormlog";
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
-    dfs_client->async_create_file(STORM_START_FILE, storm_log_filename, [this, dfs_client](){
+    dfs_client->async_create_file(STORM_LOG_START_FILE, storm_log_filename, [this, dfs_client](){
         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
         std::cout << "async_create_storm_log -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
         if (preq_tasks_left_ == 0) {
@@ -169,7 +169,7 @@ void StormMaster::async_create_storm_log(int stage) {
 
 void StormMaster::async_create_output_file() {
     std::shared_ptr<DFSClient> dfs_client = std::make_shared<DFSClient>(io_context_, COORDINATOR_IP, DFS_PORT, false);
-    dfs_client->async_create_file(STORM_START_FILE, dst_file_name_, [this, dfs_client](){
+    dfs_client->async_create_file(STORM_OUT_START_FILE, dst_file_name_, [this, dfs_client](){
         std::lock_guard<std::mutex> lock(preq_tasks_left_mutex_);
         std::cout << "async_create_output_file -> Preq tasks left: " << --preq_tasks_left_ << std::endl;
         if (preq_tasks_left_ == 0) {
@@ -334,7 +334,7 @@ void StormMaster::async_push_kv_to_buffer(int stage, std::string key, std::strin
         }
         if (process_buffer) {
             // std::cout << "Invoking async_process_buffer" << std::endl;
-            async_process_buffer(stage, task_index, false);
+            async_process_buffer(stage, task_index, true);
         }
     });
 }
@@ -343,21 +343,23 @@ void StormMaster::async_process_buffer(int stage, int task_index, bool compact) 
     //boost::asio::post(io_context_, [this, stage, task_index]() {
         std::lock_guard<std::mutex> lock(*buffers_mutex_[stage][task_index]);
         if (!buffers_[stage][task_index].empty()) {
-            long long tuple_id;
-            {
-                std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
-                tuple_id = ++stage_tuple_ids_[stage];
+            if (compact) {
+                long long tuple_id;
+                {
+                    std::lock_guard<std::mutex> lock(stage_tuple_ids_mutex_);
+                    tuple_id = ++stage_tuple_ids_[stage];
+                }
+                std::vector<std::pair<std::string, std::string>> kvs;
+                int batch = 0;
+                while (!buffers_[stage][task_index].empty() && batch < BATCH_SIZE) {
+                    auto msg = buffers_[stage][task_index].front();
+                    buffers_[stage][task_index].pop_front();
+                    for (const auto& kv : msg.key_values)
+                        kvs.push_back(kv);
+                    batch++;
+                }
+                buffers_[stage][task_index].push_front(StormMessage(DATA, tuple_id, kvs));
             }
-            std::vector<std::pair<std::string, std::string>> kvs;
-            int batch = 0;
-            while (!buffers_[stage][task_index].empty() && batch < BATCH_SIZE) {
-                auto msg = buffers_[stage][task_index].front();
-                buffers_[stage][task_index].pop_front();
-                for (const auto& kv : msg.key_values)
-                    kvs.push_back(kv);
-                batch++;
-            }
-            buffers_[stage][task_index].push_front(StormMessage(DATA, tuple_id, kvs));
 
             auto message = buffers_[stage][task_index].front();
             

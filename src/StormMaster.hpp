@@ -15,7 +15,8 @@
 #include "DFSCommon.hpp"
 #include "DFSClient.hpp"
 
-#define STORM_START_FILE "storm_start"
+#define STORM_LOG_START_FILE "storm_log_start"
+#define STORM_OUT_START_FILE "storm_out_start"
 #define BATCH_SIZE 100
 
 using boost::asio::ip::tcp;
