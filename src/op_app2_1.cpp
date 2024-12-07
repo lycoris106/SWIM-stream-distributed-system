@@ -30,7 +30,12 @@ int main() {
 
     // Process each line
     while (std::getline(std::cin, line)) {
-        std::vector<std::string> fields = split(line, ',');
+        std::istringstream line_stream(line);
+        std::string key, value;
+        std::getline(line_stream, key, '|');
+        std::getline(line_stream, value);
+
+        std::vector<std::string> fields = split(value, ';');
 
         // If Sign_Post matches target, increment category count
         if (fields[SIGN_POST_COL] == target_sign_post) {

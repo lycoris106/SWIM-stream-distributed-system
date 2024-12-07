@@ -14,11 +14,16 @@ int main() {
 
     while (std::getline(std::cin, line)) {
         std::stringstream ss(line);
-        std::string value;
+        std::string key, value;
         std::vector<std::string> columns;
         
-        // Split the line by commas
-        while (std::getline(ss, value, ',')) {
+        std::istringstream line_stream(line);
+        std::string key, value;
+        std::getline(line_stream, key, '|');
+        std::getline(line_stream, value);
+
+        // Split the line by ;
+        while (std::getline(ss, value, ';')) {
             columns.push_back(value);
         }
 
