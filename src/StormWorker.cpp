@@ -209,7 +209,7 @@ void StormWorker::post_run_op(int stage, std::shared_ptr<tcp::socket> conn, Stor
             state_local_file.close();
         }
         if (stage == NUM_STAGES - 1) {
-            std::string local_output_path = output_filename_ + "_outputlocal";
+            std::string local_output_path = output_filename_ + ".outputlocal";
             std::ofstream local_output_file(local_output_path, std::ios::app);
             for (const auto& tuple : tuples) {
                 local_output_file << tuple.first << "|" << tuple.second << "\n";
