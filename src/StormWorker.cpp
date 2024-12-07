@@ -46,6 +46,7 @@ void StormWorker::read_data(int stage, std::shared_ptr<tcp::socket> conn) {
 void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> conn, StormMessage message) {
     switch (message.type) {
         case START:
+        {
             if (message.key_values.size() < 2) {
                 std::cerr << "Invalid START message received" << std::endl;
                 break;
@@ -68,9 +69,16 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
             //         stage2_output_file_.close();
             //     stage2_output_file_.open(output_filename_, std::ios::app);
             // }
+            // add first line for stage_log_filenames_
+            std::ofstream state_local_file(stage_log_filenames_[stage]);
+            state_local_file << "Storm Log" << std::endl;
+            state_local_file.close();
+
             async_send_start_ack(stage, conn);
             break;
+        }
         case DATA:
+        {
             // std::cout << "Received Stage" << stage << " DATA: key=" 
             //             << message.get_first_key() << ", value=" << message.get_first_value() << std::endl;
             std::cout << "Received Stage" << stage << " DATA" << std::endl;
@@ -83,9 +91,12 @@ void StormWorker::async_handle_message(int stage, std::shared_ptr<tcp::socket> c
                 });
             }
             break;
+        }
         default: 
+        {
             std::cerr << "Unknown message type received: " << message.type << std::endl;
             break;
+        }
     }
 }
 
