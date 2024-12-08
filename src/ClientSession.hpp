@@ -14,13 +14,14 @@ using boost::asio::ip::tcp;
 
 class ClientSession : public std::enable_shared_from_this<ClientSession> {
 public:
-    ClientSession(std::shared_ptr<tcp::socket> socket, Member local_member,
+    ClientSession(long long id, std::shared_ptr<tcp::socket> socket, Member local_member,
                   std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
                   std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex);
 
     void start();
 
 private:
+    long long session_id_;
     std::shared_ptr<tcp::socket> socket_;
     Member local_member_;
     tcp::endpoint client_endpoint_;

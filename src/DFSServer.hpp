@@ -21,6 +21,8 @@ private:
     boost::asio::io_context& io_context_;
     tcp::acceptor acceptor_;
     SWIM_server& swim_server_;
+    long long session_id_;
+    std::mutex session_id_mutex_;
     std::map<unsigned int, Member> member_map_;
     std::mutex map_mutex_;
     boost::asio::posix::stream_descriptor input_stream_;

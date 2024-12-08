@@ -58,7 +58,7 @@ void ClientSession::handleServerReadAck(const DFSMessage& msg, std::shared_ptr<b
         std::shared_ptr<tcp::socket> route_socket = std::make_shared<tcp::socket>(socket_->get_executor());
         tcp::resolver resolver(socket_->get_executor());
         auto endpoints = resolver.resolve(member.endpoint.address().to_string(), std::to_string(member.endpoint.port()));
-        read_file_paths_[route_socket] = hydfs_file_name_ + "_" + member.endpoint.address().to_string() + "_read";
+        read_file_paths_[route_socket] = hydfs_file_name_ + "_" + member.endpoint.address().to_string() + "_read_" + std::to_string(session_id_);
         boost::asio::async_connect(*route_socket, endpoints,
             [this, self, route_socket](const boost::system::error_code& ec, tcp::endpoint) {
                 if (!ec) {
@@ -107,14 +107,14 @@ void ClientSession::handleServerReadChunkAck(const DFSMessage& msg, std::shared_
 void ClientSession::handleServerReadEnd(const DFSMessage& msg, std::shared_ptr<boost::asio::ip::tcp::socket> socket) {
     (void)socket;
     std::lock_guard<std::mutex> lock(read_count_mutex_);
+    ++read_count_;
     int return_version = std::stoi(msg.content);
-    if (return_version > read_version_) {
+    if (return_version > read_version_ && read_count_ <= QUORUM) {
         //std::lock_guard<std::mutex> lock(read_file_paths_mutex_);
         read_version_ = return_version;
         latest_file_path_ = read_file_paths_[socket];
     }
     std::cout << "Read from replica server " << socket->remote_endpoint().address().to_string() << " completed." << std::endl;
-    ++read_count_;
     if (!read_endpoints_.empty() || read_count_ == QUORUM) {
         if (!std::filesystem::exists(latest_file_path_)) {
             std::ofstream file(latest_file_path_, std::ios::binary);

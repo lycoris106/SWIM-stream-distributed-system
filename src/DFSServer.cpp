@@ -7,6 +7,7 @@ DFSServer::DFSServer(boost::asio::io_context& io_context, unsigned short port, S
     : io_context_(io_context),
       acceptor_(io_context, tcp::endpoint(tcp::v4(), port)),
       swim_server_(swim_server),
+      session_id_(0),
       input_stream_(io_context, ::dup(STDIN_FILENO)), 
       member_callback_([](const std::vector<Member>&) {}), 
       join_callback_([](const Member&) {}),
@@ -37,7 +38,9 @@ void DFSServer::start_accept() {
     std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
     acceptor_.async_accept(*socket, [this, socket](const boost::system::error_code& ec) {
         if (!ec) {
-            std::make_shared<ClientSession>(socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
+            std::lock_guard<std::mutex> lock(session_id_mutex_);
+            std::make_shared<ClientSession>(session_id_++, socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->start();
+            std::cout << "New session ID: " << session_id_ << std::endl;
         }
         
         start_accept();
@@ -134,7 +137,9 @@ void DFSServer::replicate_file(const std::string& filename, unsigned int target_
     std::shared_ptr<tcp::socket> socket = std::make_shared<tcp::socket>(io_context_);
     Member dest_member = member_map_[target_hash];
     std::cout << "Re-replicating to: " << dest_member.endpoint.address().to_string() + ':' + std::to_string(dest_member.endpoint.port()) << std::endl;
-    std::make_shared<ClientSession>(socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->recoverStartWrite(dest_member, filename);
+    std::lock_guard<std::mutex> lock(session_id_mutex_);
+    std::make_shared<ClientSession>(session_id_++, socket, local_member_, member_map_, map_mutex_, file_map_, file_map_mutex_)->recoverStartWrite(dest_member, filename);
+    std::cout << "New session ID: " << session_id_ << std::endl;
 }
 
 void DFSServer::process_command(const std::string& line) {

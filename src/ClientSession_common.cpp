@@ -1,8 +1,10 @@
 #include "ClientSession.hpp"
 
-ClientSession::ClientSession(std::shared_ptr<tcp::socket> socket, Member local_member,
+ClientSession::ClientSession(long long id, 
+    std::shared_ptr<tcp::socket> socket, Member local_member,
     std::map<unsigned int, Member>& member_map, std::mutex& map_mutex, 
     std::unordered_map<std::string, FileInfo>& file_map, std::mutex& file_map_mutex) : 
+    session_id_(id),
     socket_(socket),
     local_member_(local_member),
     member_map_(member_map), 

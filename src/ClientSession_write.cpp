@@ -43,7 +43,7 @@ void ClientSession::handleClientAppend(const DFSMessage& msg, std::shared_ptr<tc
 
 void ClientSession::handleClientWriteChunk(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)socket;
-    std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string() + "_write";
+    std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string() + "_write_" + std::to_string(session_id_);
     write_file_chunk(write_path, msg.content.data(), msg.content.size());
     send_client_write_chunk_ack();
 }
@@ -138,7 +138,7 @@ void ClientSession::handleServerWriteStart(const DFSMessage& msg, std::shared_pt
 
 void ClientSession::handleServerWriteStartAck(const DFSMessage& msg, std::shared_ptr<tcp::socket> socket) {
     (void)msg;
-    std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string() + "_write";
+    std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string() + "_write_" + std::to_string(session_id_);
     if (multi_append_) write_path = multi_append_file_;
     if (!std::filesystem::exists(write_path)) {
         std::ofstream file(write_path, std::ios::binary);
@@ -385,7 +385,7 @@ void ClientSession::handle_server_write_completion() {
     if (multi_append_)  return;
     std::lock_guard<std::mutex> lock(send_count_mutex_);
     if (++send_count_ == REPLICA) {
-        std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string() + "_write";
+        std::string write_path = hydfs_file_name_ + "_" + client_endpoint_.address().to_string() + "_write_" + std::to_string(session_id_);
         delete_file(write_path);
     }
 }
