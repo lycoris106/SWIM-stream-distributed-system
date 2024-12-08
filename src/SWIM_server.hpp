@@ -15,7 +15,7 @@
 #define CLEANUP_INTERVAL 300s
 #define MAX_QUEUE_SIZE 8
 #define LOGNAME "server.log"
-#define INTRODUCER "fa24-cs425-5306.cs.illinois.edu"
+#define INTRODUCER "fa24-cs425-5301.cs.illinois.edu"
 // #define INTRODUCER "localhost"
 
 using boost::asio::ip::udp;
