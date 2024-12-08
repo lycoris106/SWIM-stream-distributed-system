@@ -90,13 +90,13 @@ send_commands() {
 
     echo "Starting Demo 1"
 
-    sleep 6
+    sleep 5
     tmux send-keys -t storm_session:0.0 "storm op_app1_1 0 op_app1_2 0 TrafficSigns_10000 demo_1 3 Unpunched" C-m
 
     echo "Demo 1 finished"
     echo "Starting Demo 2"
 
-    sleep 8
+    sleep 12
     tmux send-keys -t storm_session:0.0 "storm op_app2_1 0 op_app2_2 1 TrafficSigns_10000 demo_2 3 Punched Telespar" C-m
 
     echo "Demo 2 finished"
