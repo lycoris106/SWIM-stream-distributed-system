@@ -1,4 +1,4 @@
-# MP1
+# Logging server
 
 ## Prerequisites
 - C++ compiler
@@ -36,7 +36,7 @@ $ ./server
 $./client [OPTION]... PATTERNS
 ```
 
-# MP2
+# SWIM server
 
 ## Prerequisites
 - C++ compiler
@@ -69,7 +69,7 @@ $ disable_sus       // disable suspicion mechanism
 $ status_sus        // show current status of suspicion
 ``` 
 
-# MP3
+# HyDFS with SWIM infrastructure
 
 ## Prerequisites
 - C++ compiler
@@ -112,7 +112,7 @@ $ append <localfilename> <HyDFSfilename>
 $ getfromreplica <VMname> <HyDFSfilename> <localfilename>
 ```
 
-# MP4
+# HyDFS with Apache Storm server for stream processing
 
 ## Prerequisites
 - C++ compiler
