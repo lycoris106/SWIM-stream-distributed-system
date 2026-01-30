@@ -8,7 +8,6 @@
 
 1. Clone the repository:
 ```
-$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
 $ cd g53
 ```
 2. Run Makefile:
@@ -47,7 +46,6 @@ $./client [OPTION]... PATTERNS
 
 1. Clone the repository:
 ```
-$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
 $ cd g53
 ```
 2. Run Makefile:
@@ -81,7 +79,6 @@ $ status_sus        // show current status of suspicion
 
 1. Clone the repository:
 ```
-$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
 $ cd g53
 ```
 2. Run Makefile:
@@ -129,7 +126,6 @@ $ getfromreplica <VMname> <HyDFSfilename> <localfilename>
 
 1. Clone the repository:
 ```
-$ git clone https://gitlab.engr.illinois.edu/sianc2/g53.git
 $ cd g53
 ```
 2. Run Makefile:
